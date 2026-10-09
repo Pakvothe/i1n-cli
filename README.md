@@ -1,28 +1,34 @@
-# i1n
+# i1n.ai
 
-**Your app in every language. One command.**
+**AI localization platform for product and engineering teams.** Alternative to Lokalise, Phrase and Crowdin. Dashboard, CLI and MCP server.
 
 [![npm](https://img.shields.io/npm/v/i1n)](https://www.npmjs.com/package/i1n) [![license](https://img.shields.io/npm/l/i1n)](https://github.com/Pakvothe/i1n-cli/blob/main/LICENSE) [![MCP](https://img.shields.io/badge/MCP-9_tools-amber)](https://i1n.ai) [![Listed on MCP Servers](https://img.shields.io/badge/mcpservers.org-listed-blue)](https://mcpservers.org/servers/pakvothe/i1n-cli) [![Security: DeepSec](https://img.shields.io/badge/security-DeepSec_audited-success)](https://github.com/vercel-labs/deepsec) [![SaaSHub](https://img.shields.io/badge/SaaSHub-approved-blue)](https://www.saashub.com/i1n?utm_source=badge&utm_campaign=badge&utm_content=i1n)
 
 ![demo](./demo.gif)
 
-Localization as code. Push your translation keys, AI translates to 182 languages, pull type-safe TypeScript definitions. Built for developers, AI agents, and product teams.
+This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://i1n.ai). Translation files stay in your repo. Your AI agent extracts strings, pushes them, translates them with your terminology rules and pulls typed keys back. Product, ops and content people edit the copy in the dashboard instead of sending you tickets; the next `i1n pull` brings their changes into the repo.
 
-**Free forever** · No credit card · [i1n.ai](https://i1n.ai)
+**Free plan** · No credit card · [i1n.ai](https://i1n.ai) · [Docs](https://i1n.ai/en/docs/)
 
 ---
 
-## Why i1n?
+## Who it's for
 
-Traditional i18n means dozens of JSON files, zero type safety, hours of copy-pasting, and deploys that break at 2 AM. Existing tools charge $144+/mo and require browser-based workflows.
+- **Engineers:** keep locale files in git, sync with `i1n push` / `i1n pull`, get typed keys (`i1n.d.ts`) and a CI check that fails on missing keys or broken placeholders.
+- **AI agents (Claude Code, Cursor, Windsurf, Codex):** the MCP server exposes the loop as tools, so "internationalize this component" ends with `t('key')` calls and every locale filled in.
+- **Product, ops and content teams:** edit copy in every language from the dashboard, with terminology rules, a review queue and roles. A push never silently overwrites their edits (three-way diff).
 
-i1n is different:
+## The loop
 
-- **One command** — `i1n push --translate es,fr,ja` and you're done
-- **Type-safe** — auto-generated `i1n.d.ts` with full IDE autocomplete
-- **AI-native** — MCP server for Cursor, Claude Code, Windsurf. Your agent handles i18n for you
-- **Zero migration** — Bridge Mode wraps your existing i18next/next-intl/vue-i18n
-- **5x cheaper** — Free tier included. Pro at $29/mo vs Lokalise at $144/mo
+1. **Extract:** the agent finds hardcoded strings and calls `i1n_extract_and_translate`.
+2. **Push:** keys go to i1n with a three-way diff, so dashboard edits are preserved.
+3. **Translate:** AI translation into 182 languages, with placeholder protection, brand voice and terminology rules.
+4. **Pull:** locale files plus generated TypeScript types land back in the repo.
+5. **Check:** `npx i1n check --min-coverage 95` in CI catches drift before it ships.
+
+Works with your current library through Bridge Mode (i18next, next-intl, vue-i18n, react-intl). Formats: JSON, ARB, Android XML, iOS .strings, YAML.
+
+In production at [belo](https://belo.app), a LatAm fintech with 3.5M users, where around 30 product and ops people use the dashboard.
 
 ---
 
@@ -159,14 +165,13 @@ claude mcp add i1n -- npx i1n mcp
 | `i1n_search` | Search existing translation keys by name or value |
 | `i1n_setup_bridge` | Detect your i18n library (i18next, vue-i18n, next-intl, etc.) and wire up i1n bridge mode end-to-end |
 
-**The killer workflow** — tell your AI agent "internationalize this component":
+**Example:** tell your AI agent "internationalize this component":
 
 1. The agent reads your file and identifies hardcoded strings
 2. It calls `i1n_extract_and_translate` with the extracted strings
 3. i1n pushes the keys, translates to all active languages, generates types
 4. The agent rewrites your component with `t('key')` calls
 
-A 60-minute task in 30 seconds.
 
 ---
 
@@ -468,8 +473,9 @@ t(dynamicKey);
 | **Enterprise** | From $399/mo | Custom (25k+) | Unlimited | Custom |
 
 CLI, SDK, and MCP server are free on every plan. No credit card required for Starter.
+Priced per organization, not per processed word. Unlimited viewers on every plan.
 
-Pro lifetime from $199 — [only for the first 200 users](https://i1n.ai/pricing).
+Pro lifetime from $199, [only for the first 200 users](https://i1n.ai/en/pricing/).
 
 ---
 

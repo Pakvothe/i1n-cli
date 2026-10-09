@@ -1,7 +1,7 @@
 {
   "name": "i1n",
   "version": "1.6.1",
-  "description": "Localization as code — CLI and SDK for i1n",
+  "description": "AI localization platform for product and engineering teams. Alternative to Lokalise, Phrase and Crowdin. CLI, SDK and MCP server for i1n.ai.",
   "type": "module",
   "bin": {
     "i1n": "./dist/cli.js"
@@ -68,7 +68,14 @@
     "json",
     "ci",
     "mcp-server",
-    "model-context-protocol"
+    "model-context-protocol",
+    "localization-platform",
+    "lokalise-alternative",
+    "phrase-alternative",
+    "crowdin-alternative",
+    "glossary",
+    "claude-code",
+    "cursor"
   ],
   "author": "Pakvothe (https://github.com/Pakvothe)",
   "license": "MIT",
