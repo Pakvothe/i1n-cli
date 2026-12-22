@@ -227,6 +227,8 @@ i1n push --strategy abort    # exit on any conflict
 
 In non-TTY contexts (e.g. CI without a strategy flag), push aborts with a diff of the conflicts so you can resolve in code.
 
+Without a terminal, `push` doesn't ask to translate missing strings either: it uploads, exits 0 and spends no credits. Pass `--translate` to translate from CI.
+
 ### Auto-pulling server-only changes
 
 If a teammate or someone in the dashboard updated a key you never touched, the server's value is automatically written into your local file at push time and your `i1n.d.ts` is regenerated if needed. Your working tree ends up reflecting reality — your `git diff` will show the bring-in so you can commit it alongside your own changes.

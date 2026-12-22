@@ -25,6 +25,8 @@ type Call = { action: string; params: any; headers: Headers; path: string };
 let rows: Row[] = [];
 let calls: Call[] = [];
 let locked = false;
+/** How many strings the estimate reports as still untranslated. */
+let untranslated = 0;
 /** Actions this server doesn't know, as an older deployment would. */
 let unknownActions: string[] = [];
 let clock = 0;
@@ -81,8 +83,8 @@ function respond(action: string, params: any): unknown {
         cache_cost_per_item: 1,
         ai_cost_per_item: 2,
         cache_count: 0,
-        ai_count: 0,
-        estimated_cost: 0,
+        ai_count: untranslated,
+        estimated_cost: untranslated * 2,
         languages: [],
       };
   }
@@ -120,6 +122,7 @@ beforeEach(() => {
   rows = [];
   calls = [];
   locked = false;
+  untranslated = 0;
   unknownActions = [];
 });
 
@@ -286,6 +289,55 @@ describe("contract: push", () => {
     expect((await run(dir, "push")).code).toBe(0);
     expect(readLocale(dir, "es_es").greeting).toBe("Buenas {name}");
     expect(pushes()).toHaveLength(0);
+  });
+
+  test("without a terminal, missing translations are reported, not asked about", async () => {
+    const dir = newWorkdir();
+    writeLocale(dir, "en_us", { cart: { empty: "Your cart is empty" } });
+    untranslated = 1;
+    const { code, output } = await run(dir, "push");
+
+    expect(output).toContain("Estimated cost: 2 WU");
+    expect(output).toContain("i1n push --translate");
+    expect(output).not.toContain("Translate now?");
+    expect(code).toBe(0);
+    expect(pushes()).toHaveLength(1);
+    expect(calls.filter((c) => c.action === "translate")).toHaveLength(0);
+  });
+
+  // `script` gives the CLI a real terminal; its flags differ outside Linux
+  test.skipIf(process.platform !== "linux")("in a terminal, push still asks before translating", async () => {
+    const dir = newWorkdir();
+    writeLocale(dir, "en_us", { cart: { empty: "Your cart is empty" } });
+    untranslated = 1;
+    const proc = Bun.spawn(["script", "-qec", `stty cols 120; node '${CLI}' push`, "/dev/null"], {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: dir,
+        SHELL: "/bin/sh",
+        I1N_SUPABASE_URL: `http://127.0.0.1:${server.port}`,
+        I1N_SUPABASE_ANON_KEY: "invented-anon-key",
+      },
+      stdin: "pipe",
+      stdout: "pipe",
+    });
+
+    let output = "";
+    let answered = false;
+    for await (const chunk of proc.stdout) {
+      output += new TextDecoder().decode(chunk);
+      if (!answered && output.includes("Translate now?")) {
+        answered = true;
+        proc.stdin.write("\x03"); // Ctrl+C: decline
+        proc.stdin.flush();
+      }
+    }
+
+    expect(answered).toBe(true);
+    expect(await proc.exited).toBe(0);
+    expect(output).toContain("Done! (push completed)");
+    expect(calls.filter((c) => c.action === "translate")).toHaveLength(0);
   });
 
   test("an unattended conflict pushes nothing until a strategy is given", async () => {

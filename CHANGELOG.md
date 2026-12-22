@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `i1n push` no longer crashes without a terminal (CI, `</dev/null`) when translations are missing. It pushes, tells you to run `i1n push --translate`, and exits 0 without translating or spending credits. In a terminal it still asks.
+
 ## 1.7.0
 
 If you use `pull` on Android or iOS, read the Android and iOS section before upgrading.
