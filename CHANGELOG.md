@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.7.1
 
 - `i1n push` no longer crashes without a terminal (CI, `</dev/null`) when translations are missing. It pushes, tells you to run `i1n push --translate`, and exits 0 without translating or spending credits. In a terminal it still asks.
+- `push`, `add-language` and the MCP translation tools now warn when AI translations fail, say how many, and how to retry. Exit codes don't change.
+- Without a terminal, nothing else is asked or decided for you either:
+  - `i1n push` with conflicts and no `--strategy` pushes nothing and tells you to pass `--strategy ours|theirs|abort`. With stdin redirected it used to crash, or take piped input as the answer.
+  - `i1n add-language` with piped answers still adds the languages, but no longer translates them or spends credits. It tells you to run `i1n push --translate`.
+  - `i1n add-language </dev/null` explains that it needs a terminal instead of printing a stack trace. It still exits 1.
 
 ## 1.7.0
 

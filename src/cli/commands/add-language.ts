@@ -96,11 +96,22 @@ export const addLanguageCommand = new Command("add-language")
             : `${variants[0].flag}  ${language} — ${variants[0].name} (${variants[0].code})`,
       }));
 
-    const selectedLanguages = await p.multiselect({
-      message: `Select language(s) to add (${remaining_slots} slot(s) available, press space to select)`,
-      options: languageOptions,
-      required: true,
-    });
+    let selectedLanguages: unknown;
+    try {
+      selectedLanguages = await p.multiselect({
+        message: `Select language(s) to add (${remaining_slots} slot(s) available, press space to select)`,
+        options: languageOptions,
+        required: true,
+      });
+    } catch (err) {
+      // The first prompt throws when there's no terminal to read from
+      // (`</dev/null`). There's no flag to pick languages with.
+      if ((err as { code?: string }).code !== "ERR_TTY_INIT_FAILED") throw err;
+      p.log.error(
+        "`i1n add-language` needs a terminal. Run it in one, or add the language in the i1n dashboard.",
+      );
+      process.exit(1);
+    }
 
     if (p.isCancel(selectedLanguages)) {
       p.cancel("Cancelled.");
@@ -170,6 +181,14 @@ export const addLanguageCommand = new Command("add-language")
       addSpinner.stop("Failed to add languages.");
       p.log.error(err instanceof Error ? err.message : "Unknown error");
       process.exit(1);
+    }
+
+    // Translating spends credits, so without a terminal don't ask and never
+    // take piped input as a yes.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      p.log.info("Run `i1n push --translate` to translate.");
+      p.outro("Done! (languages added)");
+      return;
     }
 
     // Offer to translate existing keys to new languages

@@ -528,7 +528,11 @@ export const pushCommand = new Command("push")
         renderConflicts(diff.conflicts);
         p.outro("Push aborted.");
         return;
-      } else if (strategy === "interactive" && process.stdout.isTTY) {
+      } else if (
+        strategy === "interactive" &&
+        process.stdin.isTTY &&
+        process.stdout.isTTY
+      ) {
         // Fresh-machine guard: with no push state, EVERY local/server
         // divergence surfaces as a conflict, which used to produce a wall
         // of per-item prompts. Offer a bulk resolution first, defaulting

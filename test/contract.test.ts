@@ -31,6 +31,8 @@ let untranslated = 0;
 let unknownActions: string[] = [];
 /** Set to have something to translate; see `translation-progress` below. */
 let translationFailures: number | null | undefined;
+/** Languages `add-language` can offer. */
+let availableLanguages: { code: string; language: string; name: string; flag: string }[] = [];
 let clock = 0;
 
 const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString();
@@ -75,8 +77,10 @@ function respond(action: string, params: any): unknown {
         credits: { used: 0, limit: 10000 },
         languages: { active: LANGS, used: LANGS, limit: 3, remaining_slots: 1 },
         supported_codes: ["en_us", "es_es", "fr_fr"],
-        available_languages: [],
+        available_languages: availableLanguages,
       };
+    case "add-language":
+      return { added: params.languages };
     case "estimate-translate":
       return {
         available_credits: 10000,
@@ -138,6 +142,7 @@ beforeEach(() => {
   untranslated = 0;
   unknownActions = [];
   translationFailures = undefined;
+  availableLanguages = [];
 });
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -438,6 +443,81 @@ describe("contract: push", () => {
     const { code, output } = await run(dir, "push");
     expect(code).toBe(0);
     expect(output).toContain("0 created, 1 updated");
+  });
+});
+
+/** Runs the CLI with stdout on a real terminal and stdin redirected from /dev/null. */
+async function runWithoutStdin(cwd: string, command: string) {
+  const proc = Bun.spawn(["script", "-qec", `stty cols 120; node '${CLI}' ${command} </dev/null`, "/dev/null"], {
+    cwd,
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: cwd,
+      SHELL: "/bin/sh",
+      I1N_SUPABASE_URL: `http://127.0.0.1:${server.port}`,
+      I1N_SUPABASE_ANON_KEY: "invented-anon-key",
+    },
+    stdin: "pipe",
+    stdout: "pipe",
+  });
+  const output = await new Response(proc.stdout).text();
+  return { code: await proc.exited, output };
+}
+
+describe("contract: without a terminal", () => {
+  const french = { code: "fr_fr", language: "French", name: "French", flag: "FR" };
+
+  test.skipIf(process.platform !== "linux")("a conflict is not asked about when stdin is redirected", async () => {
+    const dir = await pulledWorkdir();
+    serverSet("shop", "greeting", { es_es: "Buenas {name}" });
+    writeLocale(dir, "es_es", { greeting: "Qué tal {name}", cart: { empty: "Tu carrito está vacío" } });
+    const { code, output } = await runWithoutStdin(dir, "push");
+
+    expect(output).toContain("--strategy ours|theirs|abort");
+    expect(code).toBe(0);
+    expect(pushes()).toHaveLength(0);
+    expect(readLocale(dir, "es_es").greeting).toBe("Qué tal {name}");
+  });
+
+  test.skipIf(process.platform !== "linux")("add-language says it needs a terminal and exits 1", async () => {
+    availableLanguages = [french];
+    const { code, output } = await runWithoutStdin(newWorkdir(), "add-language");
+
+    expect(output).toContain("needs a terminal");
+    expect(output).not.toContain("ERR_TTY_INIT_FAILED");
+    expect(code).toBe(1);
+    expect(calls.map((c) => c.action)).toEqual(["project-limits"]);
+  });
+
+  test("add-language with piped answers adds the language but spends no credits", async () => {
+    availableLanguages = [french];
+    untranslated = 1;
+    const proc = Bun.spawn(["node", CLI, "add-language"], {
+      cwd: newWorkdir(),
+      env: {
+        PATH: process.env.PATH ?? "",
+        I1N_SUPABASE_URL: `http://127.0.0.1:${server.port}`,
+        I1N_SUPABASE_ANON_KEY: "invented-anon-key",
+      },
+      stdin: "pipe",
+      stdout: "pipe",
+    });
+
+    let output = "";
+    let selected = false;
+    for await (const chunk of proc.stdout) {
+      output += new TextDecoder().decode(chunk);
+      if (!selected && output.includes("Select language")) {
+        selected = true;
+        proc.stdin.write(" \r");
+        proc.stdin.flush();
+      }
+    }
+
+    expect(await proc.exited).toBe(0);
+    expect(output).toContain("Added: fr_fr");
+    expect(output).toContain("i1n push --translate");
+    expect(calls.map((c) => c.action)).toEqual(["project-limits", "add-language"]);
   });
 });
 
