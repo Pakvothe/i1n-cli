@@ -110,6 +110,7 @@ i1n pull
 **Catch broken translations before they ship. Built for CI.**
 
 - Detects missing keys per language, **broken interpolation placeholders** (`{{count}}` lost in translation), empty values, and malformed files.
+- Understands ICU `plural`, `selectordinal` and `select`: each language can use its own plural categories, while arguments, select keys, `=N` values, `#` and the variables inside each branch must survive translation.
 - `--min-coverage 95` fails the build when translation coverage drops below your threshold.
 - `--json` for tooling. Exit codes: `0` clean, `1` errors found, `2` config problem.
 - 100% offline — no API calls, no secrets needed in CI.
@@ -342,6 +343,8 @@ t("items", { count: 0 }); // "No items"
 t("items", { count: 1 }); // "One item"
 t("items", { count: 5 }); // "5 items"
 ```
+
+ICU messages (`{n, plural, one {# item} other {# items}}`) get typed arguments too, but the built-in `t()` doesn't format them: connect a library that does, such as react-intl, through [bridge mode](#bridge-mode--keep-your-library-add-type-safety).
 
 ### Interpolation
 

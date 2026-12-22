@@ -1,3 +1,4 @@
+import { compareIcu } from "./icu.js";
 import type { I1nProjectConfig, ParseWarning, Wording } from "./types.js";
 import { extractVariables } from "./variables.js";
 
@@ -143,8 +144,30 @@ export function runCheck(
 
       if (hasValue(sourceValue)) {
         const langVars = extractVariables(value);
-        const missing = sourceVars.filter(v => !langVars.includes(v));
-        const added = langVars.filter(v => !sourceVars.includes(v));
+        let missing = sourceVars.filter(v => !langVars.includes(v));
+        let added = langVars.filter(v => !sourceVars.includes(v));
+
+        // The plain comparison takes ICU branches for variables, so what it
+        // reports on an ICU message is checked again with its real structure.
+        const icu =
+          missing.length > 0 || added.length > 0 ? compareIcu(sourceValue!, value, lang) : null;
+        if (icu === "invalid") {
+          issues.push({
+            type: "placeholder_mismatch",
+            severity: "error",
+            namespace: w.namespace,
+            key: w.key,
+            lang,
+            detail:
+              "Invalid ICU message: check its braces and that every plural/select has an other branch",
+          });
+          continue;
+        }
+        if (icu) {
+          missing = icu.missing;
+          added = icu.unexpected;
+        }
+
         if (missing.length > 0 || added.length > 0) {
           const parts: string[] = [];
           if (missing.length > 0) parts.push(`missing: ${missing.join(", ")}`);

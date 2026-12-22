@@ -1,3 +1,4 @@
+import { icuArgumentTypes } from "./icu.js";
 import { extractVariables } from "./variables.js";
 import type { Wording } from "./types.js";
 
@@ -34,6 +35,11 @@ function getPluralBase(fullKey: string): string | null {
   return null;
 }
 
+/** TypeScript type of each variable in a text, by name. */
+function variableTypes(text: string): Map<string, string> {
+  return icuArgumentTypes(text) ?? new Map(extractVariables(text).map(v => [v, "string"]));
+}
+
 export function generateTypeDefinitions(
   wordings: Wording[],
   sourceLocale: string,
@@ -52,8 +58,8 @@ export function generateTypeDefinitions(
   const getFullKey = (w: Wording) =>
     w.key.startsWith(`${w.namespace}.`) ? w.key : `${w.namespace}.${w.key}`;
 
-  // Collect plural groups: baseKey → set of extracted variables across all variants
-  const pluralGroups = new Map<string, Set<string>>();
+  // Collect plural groups: baseKey → types of the variables across all variants
+  const pluralGroups = new Map<string, Map<string, string>>();
   const pluralVariantKeys = new Set<string>();
 
   for (const wording of sorted) {
@@ -61,10 +67,10 @@ export function generateTypeDefinitions(
     const base = getPluralBase(fullKey);
     if (base) {
       pluralVariantKeys.add(fullKey);
-      const existing = pluralGroups.get(base) ?? new Set<string>();
+      const existing = pluralGroups.get(base) ?? new Map<string, string>();
       const sourceText = wording.value_json[sourceLocale] ?? "";
-      for (const v of extractVariables(sourceText)) {
-        existing.add(v);
+      for (const [v, type] of variableTypes(sourceText)) {
+        if (!existing.has(v) || type !== "string") existing.set(v, type);
       }
       pluralGroups.set(base, existing);
     }
@@ -100,8 +106,8 @@ export function generateTypeDefinitions(
         const vars = pluralGroups.get(base)!;
         // Always include count: number for plural keys
         const props = ["count: number"];
-        for (const v of vars) {
-          if (v !== "count") props.push(`${safeProp(v)}: string`);
+        for (const [v, type] of vars) {
+          if (v !== "count") props.push(`${safeProp(v)}: ${type}`);
         }
         lines.push(`    "${escapeKey(base)}": { ${props.join("; ")} };`);
       }
@@ -126,12 +132,12 @@ export function generateTypeDefinitions(
     emittedKeys.add(fullKey);
 
     const sourceText = wording.value_json[sourceLocale] ?? "";
-    const vars = extractVariables(sourceText);
+    const vars = variableTypes(sourceText);
 
-    if (vars.length === 0) {
+    if (vars.size === 0) {
       lines.push(`    "${escapeKey(fullKey)}": Record<string, never>;`);
     } else {
-      const props = vars.map((v) => `${safeProp(v)}: string`).join("; ");
+      const props = [...vars].map(([v, type]) => `${safeProp(v)}: ${type}`).join("; ");
       lines.push(`    "${escapeKey(fullKey)}": { ${props} };`);
     }
   }
