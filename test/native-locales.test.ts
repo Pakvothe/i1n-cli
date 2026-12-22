@@ -267,7 +267,7 @@ describe("iOS", () => {
     put("Base.lproj", '"hi" = "Base";\n', NAME);
 
     expect(pushed(appleStringsParser.read(res, "en_us").wordings)).toEqual({
-      en_us: { hi: "Hi" },
+      en_us: { hi: "Hi", bare_key: "x" },
       es_ar: { hi: "Hola" },
       zh_cn: { hi: "嗨" },
     });

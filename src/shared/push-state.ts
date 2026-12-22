@@ -31,6 +31,9 @@ export interface PushStateEntry {
    * for entries persisted by a v3.0 client talking to a v2 server that
    * didn't yet expose `updated_at`. */
   updated_at?: string;
+  /** Languages pushed in a request the server didn't fully apply: their
+   * value here may never have reached it. */
+  unconfirmed?: string[];
 }
 
 export interface PushStateV2 {
@@ -386,6 +389,50 @@ export function buildNextState(
   }
 
   return next;
+}
+
+/**
+ * Flags the pushed values of the keys in `doubtful` (a push that came back
+ * with a warning), keeping the flags of `prev` for values that didn't come
+ * from a fresh server snapshot.
+ */
+export function markUnconfirmed(
+  next: PushStateV2,
+  pushed: Record<string, Record<string, string>>,
+  doubtful: Set<string>,
+  prev?: PushStateV2,
+): void {
+  for (const [k, entry] of Object.entries(next.wordings)) {
+    const langs = new Set(prev?.wordings[k]?.unconfirmed);
+    if (doubtful.has(k)) for (const lang of Object.keys(pushed[k] ?? {})) langs.add(lang);
+    if (langs.size > 0) entry.unconfirmed = [...langs];
+  }
+}
+
+/**
+ * Values that were on the server at the last sync and are gone now, whatever
+ * their namespace. Android and iOS files are edited in place, so these have to
+ * be taken out explicitly.
+ */
+export function removedOnServer(prev: PushStateV2, serverWordings: Wording[]): Wording[] {
+  const onServer = new Set<string>();
+  for (const w of serverWordings) {
+    for (const lang of Object.keys(w.value_json)) onServer.add(`${lang}:${w.key}`);
+  }
+
+  const removed: Wording[] = [];
+  for (const [k, entry] of Object.entries(prev.wordings)) {
+    const colon = k.indexOf(":");
+    const namespace = k.slice(0, colon);
+    const key = k.slice(colon + 1);
+    const value_json = Object.fromEntries(
+      Object.entries(entry.values).filter(
+        ([lang]) => !onServer.has(`${lang}:${key}`) && !entry.unconfirmed?.includes(lang),
+      ),
+    );
+    if (Object.keys(value_json).length > 0) removed.push({ namespace, key, value_json });
+  }
+  return removed;
 }
 
 /**

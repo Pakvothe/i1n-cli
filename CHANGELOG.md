@@ -17,9 +17,9 @@ Only `android-xml` and `apple-strings` projects are affected. Other formats and 
 
 A folder you already have for a language (`values-es/`, `fr.lproj/`) is reused.
 
-**What to do.** Run `i1n pull` once, check the new folders, then delete the old `values-xx_yy/` or `xx_yy.lproj/` ones. i1n never deletes them; it lists them after each pull. Until you pull, `push` still reads them. If a script of yours renames the old folders, update or remove it.
+**What to do.** Run `i1n pull` once, before your next `push`. Check the new folders, then delete the old `values-xx_yy/` or `xx_yy.lproj/` ones. i1n never deletes them; it lists them after each pull. Until you pull, `push` still reads them. If a script of yours renames the old folders, update or remove it.
 
-**Your files are edited, not rewritten.** Only the values that changed are replaced and new keys are added at the end. Comments, `translatable="false"`, arrays, colors and attributes stay. Keys deleted on the server stay in your files.
+**Your files are edited, not rewritten.** Only the values that changed are replaced and new keys are added at the end. Comments, `translatable="false"`, arrays, colors and attributes stay. Keys deleted on the server are removed by `pull`, unless you edited them since the last sync; entries i1n never synced stay.
 
 **Also fixed**
 

@@ -7,7 +7,12 @@ import { callCliSync } from "../../shared/supabase.js";
 import { getParser } from "../../parsers/index.js";
 import { nativeNotices } from "../../parsers/native-locales.js";
 import { generateTypeDefinitions } from "../../shared/codegen.js";
-import { buildNextState, writePushState } from "../../shared/push-state.js";
+import {
+  buildNextState,
+  readPushState,
+  removedOnServer,
+  writePushState,
+} from "../../shared/push-state.js";
 import { ensureConfigInclude } from "../../shared/tsconfig.js";
 import type { I1nProjectConfig } from "../../shared/types.js";
 
@@ -35,10 +40,13 @@ export async function executePull(
   const langObjects = languages.map((l: any) =>
     typeof l === "string" ? { code: l, name: l } : l,
   );
-  parser.write(config.localesDir, wordings, langObjects, config.sourceLocale);
-
   // Android and iOS projects don't use the SDK, so they get no type definitions
   const native = config.format === "android-xml" || config.format === "apple-strings";
+
+  // Their files are edited, not rewritten: say what was deleted on the server
+  const removed = native ? removedOnServer(readPushState(config.localesDir), wordings) : [];
+  parser.write(config.localesDir, wordings, langObjects, config.sourceLocale, removed);
+
   if (!native) {
     const typeDefs = generateTypeDefinitions(wordings, config.sourceLocale);
     const typesPath = path.join(config.localesDir, "i1n.d.ts");

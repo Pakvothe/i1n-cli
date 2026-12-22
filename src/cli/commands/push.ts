@@ -10,6 +10,7 @@ import { getParser } from "../../parsers/index.js";
 import {
   buildNextState,
   diffThreeWay,
+  markUnconfirmed,
   readPushState,
   revertUnappliedServerOnly,
   writePushState,
@@ -646,10 +647,13 @@ export const pushCommand = new Command("push")
 
     // Single choke-point for state writes so the unapplied-server-only
     // rollback is never forgotten on any path.
+    const doubtful = new Set<string>();
     const writeStateFile = (
       pushed: Record<string, Record<string, string>>,
     ): void => {
       const next = buildNextState(serverWordings, pushed);
+      // A synthesized snapshot is not proof that the server has the values
+      markUnconfirmed(next, pushed, doubtful, needFullPull ? undefined : state);
       revertUnappliedServerOnly(next, serverOnlyUnapplied, state);
       writePushState(next, config.localesDir);
     };
@@ -780,6 +784,8 @@ export const pushCommand = new Command("push")
             pushSpinner.stop("Push completed with warnings.");
             p.log.warn(result.warning);
             pushSpinner.start("Continuing push...");
+            // The server doesn't say which items it left out
+            for (const w of batch) doubtful.add(`${w.namespace}:${w.key}`);
           }
           // Record what landed in this batch for the state file.
           const conflictKeySet = new Set<string>(

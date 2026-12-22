@@ -95,7 +95,9 @@ export function parseAndroidFolder(name: string): LocaleFolder | null {
   }
   match = /^values-b\+([a-z]{2,3})(?:\+(Hans|Hant))?(?:\+([a-z]{2}|\d{3}))?$/i.exec(name);
   if (match) return toFolder(name, match[1], match[2], match[3]);
-  match = /^values-([a-z]{2,3})[_-]([a-z0-9]{2,4})$/i.exec(name);
+  // 1.x always joined with `_`. With `-` these are Android qualifiers
+  // (`values-es-land`, `values-es-v21`), which are not ours to touch.
+  match = /^values-([a-z]{2,3})_([a-z0-9]{2,4})$/i.exec(name);
   if (match) return toFolder(name, match[1], undefined, match[2], true);
   return null;
 }
@@ -254,18 +256,67 @@ export function readPlan(
   const present = candidates.filter((c) => fs.existsSync(c.path));
   const modified = (c: Candidate) => fs.statSync(c.path).mtimeMs;
 
+  // Once synced, a leftover folder older than the correct one is ignored:
+  // pushing what only it has would bring back keys deleted on the server.
+  const ignored = new Set<Candidate>();
   for (const legacy of present.filter((c) => c.rank === 0)) {
     const current = present.filter((c) => c.rank > 0 && c.locale === legacy.locale);
-    if (
-      current.length > 0 &&
-      synced.length > 0 &&
-      modified(legacy) > Math.max(...current.map(modified))
-    ) {
-      legacy.rank = 4;
-    }
+    if (current.length === 0 || synced.length === 0) continue;
+    if (modified(legacy) > Math.max(...current.map(modified))) legacy.rank = 4;
+    else ignored.add(legacy);
   }
 
-  return { files: present.sort((a, b) => a.rank - b.rank) };
+  return { files: present.filter((c) => !ignored.has(c)).sort((a, b) => a.rank - b.rank) };
+}
+
+/**
+ * For each file `push` reads, the values it may lose: key → the value that was
+ * synced, for keys the server no longer has in that file's language.
+ * Has to run before the files or the push state change.
+ */
+export function removalsByFile(
+  plan: ReadPlan,
+  removed: Wording[],
+  languages: string[],
+): Map<string, Map<string, string>> {
+  const result = new Map<string, Map<string, string>>();
+  for (const { locale, path: filePath } of plan.files) {
+    const values = new Map<string, string>();
+    for (const lang of languages) {
+      if (!isSourceCode(lang, locale)) continue;
+      for (const wording of removed) {
+        const value = wording.value_json[lang];
+        if (value !== undefined) values.set(wording.key, value);
+      }
+    }
+    if (values.size > 0) result.set(filePath, values);
+  }
+  return result;
+}
+
+/** Cuts `start..end` out, with its whole line when nothing else is on it. */
+export function removalEdit(
+  content: string,
+  start: number,
+  end: number,
+): { start: number; end: number; text: string } {
+  const lineStart = content.lastIndexOf("\n", start) + 1;
+  const newline = /^[ \t]*\r?\n/.exec(content.slice(end));
+  const alone = content.slice(lineStart, start).trim() === "" && newline !== null;
+  return alone
+    ? { start: lineStart, end: end + newline[0].length, text: "" }
+    : { start, end, text: "" };
+}
+
+export function applyEdits(
+  content: string,
+  edits: { start: number; end: number; text: string }[],
+): string {
+  let next = content;
+  for (const { start, end, text } of [...edits].sort((a, b) => b.start - a.start)) {
+    next = next.slice(0, start) + text + next.slice(end);
+  }
+  return next;
 }
 
 /** Merges the entries of one file into the wordings read so far. */

@@ -2,9 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import type { I1nParser, Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
 import { safePathSegment } from "./utils.js";
-import { collect, listFolders, readPlan, writeTargets } from "./native-locales.js";
+import {
+  applyEdits,
+  collect,
+  listFolders,
+  readPlan,
+  removalEdit,
+  removalsByFile,
+  writeTargets,
+} from "./native-locales.js";
 
-const ENTRY_REGEX = /^\s*"([^"\\]*(?:\\.[^"\\]*)*)"\s*=\s*"([^"\\]*(?:\\.[^"\\]*)*)"\s*;/gm;
 const COMMENT_REGEX = /\/\*\s*(.*?)\s*\*\/\s*\n\s*"([^"]+)"/g;
 // A comment, or `key = "value";` with a quoted or bare key
 const TOKEN_REGEX =
@@ -44,15 +51,9 @@ export const appleStringsParser: I1nParser = {
       }
 
       let foundEntries = false;
-      for (const match of content.matchAll(ENTRY_REGEX)) {
+      for (const { key, value } of entries(content)) {
         foundEntries = true;
-        collect(
-          wordingMap,
-          "localizable",
-          locale,
-          unescapeStrings(match[1]),
-          unescapeStrings(match[2]),
-        );
+        collect(wordingMap, "localizable", locale, key, unescapeStrings(value));
       }
 
       if (!foundEntries && content.trim().length > 0) {
@@ -74,8 +75,18 @@ export const appleStringsParser: I1nParser = {
     wordings: Wording[],
     languages: Language[],
     sourceLocale = "en",
+    removed: Wording[] = [],
   ): void {
     const fullDir = path.resolve(localesDir);
+    if (removed.length > 0) {
+      removeDeleted(
+        removalsByFile(
+          readPlan("ios", fullDir, "Localizable.strings", sourceLocale),
+          removed,
+          languages.map((l) => l.code),
+        ),
+      );
+    }
     const sorted = [...wordings].sort((a, b) => a.key.localeCompare(b.key));
     const allCodes = new Set(languages.map((l) => l.code));
     for (const w of wordings) {
@@ -108,6 +119,45 @@ export const appleStringsParser: I1nParser = {
   },
 };
 
+/** The entries that are not inside a comment, with their position. */
+function entries(content: string): { key: string; value: string; start: number; end: number }[] {
+  const result = [];
+  for (const match of content.matchAll(TOKEN_REGEX)) {
+    const [raw, quoted, bare, value] = match;
+    if (value === undefined) continue; // comment
+    const start = match.index ?? 0;
+    const key = quoted === undefined ? bare : unescapeStrings(quoted);
+    result.push({ key, value, start, end: start + raw.length });
+  }
+  return result;
+}
+
+/** Keys that are only commented out: they are not added again. */
+function commentedKeys(content: string): Set<string> {
+  const keys = new Set<string>();
+  for (const [comment] of content.matchAll(TOKEN_REGEX)) {
+    if (!comment.startsWith("/*") && !comment.startsWith("//")) continue;
+    for (const { key } of entries(comment.slice(2).replace(/\*\/$/, ""))) keys.add(key);
+  }
+  return keys;
+}
+
+/**
+ * Takes out what was deleted on the server. An entry edited since the last
+ * sync stays, and so does everything that was never synced.
+ */
+function removeDeleted(files: Map<string, Map<string, string>>): void {
+  for (const [filePath, removed] of files) {
+    const { content, encoding } = decode(fs.readFileSync(filePath));
+    const edits = entries(content)
+      .filter(({ key, value }) => removed.get(key) === unescapeStrings(value))
+      .map(({ start, end }) => removalEdit(content, start, end));
+    if (edits.length > 0) {
+      fs.writeFileSync(filePath, encode(applyEdits(content, edits), encoding));
+    }
+  }
+}
+
 /**
  * Changes only the values that differ and appends the keys that are missing.
  * Comments and entries the server doesn't have stay as they are.
@@ -118,7 +168,7 @@ function updateStrings(
   lang: string,
   append: boolean,
 ): string {
-  const found = new Set<string>();
+  const found = commentedKeys(content);
 
   let next = content.replace(
     TOKEN_REGEX,
