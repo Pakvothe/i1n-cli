@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
+
+If you use `pull` on Android or iOS, read the Android and iOS section before upgrading.
+
+### `i1n check` warns about broken printf placeholders
+
+A translation whose `%s`, `%d`, `%@` or `%1$s` don't match your source language is now reported, in every format. It's a warning: it doesn't change the exit code, so a passing CI keeps passing. Errors are now listed before warnings.
 
 ### Android and iOS: `i1n pull` writes to different folders
 
