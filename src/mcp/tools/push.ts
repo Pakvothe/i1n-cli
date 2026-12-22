@@ -6,6 +6,7 @@ import { getParser } from "../../parsers/index.js";
 import {
   buildNextState,
   diffThreeWay,
+  markUnconfirmed,
   readPushState,
   writePushState,
   type Conflict,
@@ -240,6 +241,7 @@ export async function handlePush() {
         wordings,
         config.localesDir,
         parser,
+        config.sourceLocale,
       );
       messages.push(
         `Auto-pulled ${diff.serverOnly.length} server-only change(s) to local files.`,
@@ -276,11 +278,16 @@ export async function handlePush() {
 
   const payload = Array.from(payloadByKey.values());
   const pushedPerKeyLang: Record<string, Record<string, string>> = {};
+  const doubtful = new Set<string>();
+  const writeStateFile = (): void => {
+    const next = buildNextState(serverWordings, pushedPerKeyLang);
+    markUnconfirmed(next, pushedPerKeyLang, doubtful, needFullPull ? undefined : state);
+    writePushState(next, config.localesDir);
+  };
 
   if (payload.length === 0) {
     // No push needed but advance state to reflect freshly synced baseline.
-    const nextState = buildNextState(serverWordings, {});
-    writePushState(nextState, config.localesDir);
+    writeStateFile();
     if (warnings.length > 0) {
       messages.push("Parse warnings:");
       for (const w of warnings) {
@@ -311,6 +318,7 @@ export async function handlePush() {
       }
       if (result.warning) {
         messages.push(`Warning: ${result.warning}`);
+        for (const w of batch) doubtful.add(`${w.namespace}:${w.key}`);
       }
       const conflictKeySet = new Set<string>(
         (result.conflicts ?? []).map((c) => `${c.namespace}:${c.key}`),
@@ -323,15 +331,13 @@ export async function handlePush() {
           pushedPerKeyLang[k][lang] = val;
         }
       }
-      const partialState = buildNextState(serverWordings, pushedPerKeyLang);
-      writePushState(partialState, config.localesDir);
+      writeStateFile();
     }
   } catch (err) {
     return error(err instanceof Error ? err.message : "Push failed");
   }
 
-  const nextState = buildNextState(serverWordings, pushedPerKeyLang);
-  writePushState(nextState, config.localesDir);
+  writeStateFile();
 
   messages.push(
     `Push complete: ${totalCreated} created, ${totalUpdated} updated.`,
@@ -358,6 +364,7 @@ function applyServerOnlyToLocalFiles(
   localWordings: Wording[],
   localesDir: string,
   parser: ReturnType<typeof getParser>,
+  sourceLocale: string,
 ): void {
   if (serverOnly.length === 0) return;
 
@@ -390,5 +397,5 @@ function applyServerOnlyToLocalFiles(
     name: code,
   }));
 
-  parser.write(localesDir, wordingsForWrite, languagesForWrite);
+  parser.write(localesDir, wordingsForWrite, languagesForWrite, sourceLocale);
 }

@@ -1,0 +1,14 @@
+plugins {
+    id "com.android.application" version "8.13.0"
+}
+
+android {
+    namespace "ai.i1n.build"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "ai.i1n.build"
+        minSdk 21
+        targetSdk 36
+    }
+}
