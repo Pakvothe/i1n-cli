@@ -66,7 +66,16 @@ export interface ParseResult {
 
 export interface I1nParser {
   read(localesDir: string, sourceLocale: string): ParseResult;
-  write(localesDir: string, wordings: Wording[], languages: Language[]): void;
+  /** `sourceLocale` matters to the native formats, where its folder is special. */
+  /** `removed` are values deleted on the server since the last sync; only the
+   * formats that edit files in place (Android, iOS) need it. */
+  write(
+    localesDir: string,
+    wordings: Wording[],
+    languages: Language[],
+    sourceLocale?: string,
+    removed?: Wording[],
+  ): void;
   extensions: string[];
 }
 

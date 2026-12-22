@@ -1,0 +1,36 @@
+# Changelog
+
+## 1.7.0
+
+If you use `pull` on Android or iOS, read the Android and iOS section before upgrading.
+
+### `i1n check` warns about broken printf placeholders
+
+A translation whose `%s`, `%d`, `%@` or `%1$s` don't match your source language is now reported, in every format. It's a warning: it doesn't change the exit code, so a passing CI keeps passing. Errors are now listed before warnings.
+
+### Android and iOS: `i1n pull` writes to different folders
+
+Only `android-xml` and `apple-strings` projects are affected. Other formats and the keys stored on the server don't change.
+
+**Folder names.** Earlier versions wrote `res/values-es_es/` and `es_es.lproj/`. Android refuses to build with those names, and apps don't use them. `pull` now writes:
+
+| i1n code | Android | iOS |
+| --- | --- | --- |
+| source language | `values/` | `en.lproj/` (or your existing one) |
+| `es_ar` | `values-es-rAR/` | `es-AR.lproj/` |
+| `zh_cn` / `zh_tw` | `values-zh-rCN/` / `values-zh-rTW/` | `zh-Hans.lproj/` / `zh-Hant.lproj/` |
+| `he_il`, `id_id` | `values-iw-rIL/`, `values-in-rID/` | `he-IL.lproj/`, `id-ID.lproj/` |
+
+A folder you already have for a language (`values-es/`, `fr.lproj/`) is reused.
+
+**What to do.** Run `i1n pull` once, before your next `push`. Check the new folders, then delete the old `values-xx_yy/` or `xx_yy.lproj/` ones. i1n never deletes them; it lists them after each pull. Until you pull, `push` still reads them. If a script of yours renames the old folders, update or remove it.
+
+**Android apostrophes and quotes.** Earlier versions stored `\'` and `\"` on the server with the backslash. Your next `push` sends those values once more without it, and translations among them may be marked as manual edits. Strings entirely in quotes (`\"Hello\"`) keep their backslashes, so the quotes stay visible. The text your app shows doesn't change.
+
+**Your files are edited, not rewritten.** Only the values that changed are replaced and new keys are added at the end. Comments, `translatable="false"`, arrays, colors and attributes stay. Keys deleted on the server are removed by `pull`, unless you edited them since the last sync; entries i1n never synced stay.
+
+**Also fixed**
+
+- Apostrophes and quotes are escaped the way Android expects.
+- `push` reads `values/` as your source language instead of always as English, and reads `values-es-rAR/` as `es_ar`.
+- Android and iOS projects no longer get an `i1n.d.ts`, and the push state is kept next to `res/`, not inside it.
