@@ -1,6 +1,4 @@
 // Maven Central rate-limits shared CI runners, so Google's mirror goes first
-def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
-
 pluginManagement {
     repositories {
         google()
@@ -12,7 +10,7 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         google()
-        maven { url = mirror }
+        maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
         mavenCentral()
     }
 }
