@@ -5,6 +5,7 @@ import * as p from "@clack/prompts";
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { getParser } from "../../parsers/index.js";
+import { nativeNotices } from "../../parsers/native-locales.js";
 import { generateTypeDefinitions } from "../../shared/codegen.js";
 import { buildNextState, writePushState } from "../../shared/push-state.js";
 import { ensureConfigInclude } from "../../shared/tsconfig.js";
@@ -34,13 +35,16 @@ export async function executePull(
   const langObjects = languages.map((l: any) =>
     typeof l === "string" ? { code: l, name: l } : l,
   );
-  parser.write(config.localesDir, wordings, langObjects);
+  parser.write(config.localesDir, wordings, langObjects, config.sourceLocale);
 
-  // Generate type definitions
-  const typeDefs = generateTypeDefinitions(wordings, config.sourceLocale);
-  const typesPath = path.join(config.localesDir, "i1n.d.ts");
-  fs.mkdirSync(path.dirname(typesPath), { recursive: true });
-  fs.writeFileSync(typesPath, typeDefs, "utf-8");
+  // Android and iOS projects don't use the SDK, so they get no type definitions
+  const native = config.format === "android-xml" || config.format === "apple-strings";
+  if (!native) {
+    const typeDefs = generateTypeDefinitions(wordings, config.sourceLocale);
+    const typesPath = path.join(config.localesDir, "i1n.d.ts");
+    fs.mkdirSync(path.dirname(typesPath), { recursive: true });
+    fs.writeFileSync(typesPath, typeDefs, "utf-8");
+  }
 
   // Update push state so the next `i1n push` sees the freshly-pulled
   // server snapshot as its baseline. State v2 carries per-language
@@ -49,7 +53,7 @@ export async function executePull(
   writePushState(buildNextState(wordings, {}), config.localesDir);
 
   // Ensure IDE finds the types (DX automation)
-  ensureConfigInclude(config.localesDir);
+  if (!native) ensureConfigInclude(config.localesDir);
 
   return { wordings: wordings.length, languages: languages.length };
 }
@@ -86,6 +90,10 @@ export const pullCommand = new Command("pull")
     spinner.stop(
       `${result.wordings} keys across ${result.languages} languages written`,
     );
+
+    for (const notice of nativeNotices(config.format, config.localesDir)) {
+      p.log.warn(notice);
+    }
 
     p.outro("Done!");
   });

@@ -240,6 +240,7 @@ export async function handlePush() {
         wordings,
         config.localesDir,
         parser,
+        config.sourceLocale,
       );
       messages.push(
         `Auto-pulled ${diff.serverOnly.length} server-only change(s) to local files.`,
@@ -358,6 +359,7 @@ function applyServerOnlyToLocalFiles(
   localWordings: Wording[],
   localesDir: string,
   parser: ReturnType<typeof getParser>,
+  sourceLocale: string,
 ): void {
   if (serverOnly.length === 0) return;
 
@@ -390,5 +392,5 @@ function applyServerOnlyToLocalFiles(
     name: code,
   }));
 
-  parser.write(localesDir, wordingsForWrite, languagesForWrite);
+  parser.write(localesDir, wordingsForWrite, languagesForWrite, sourceLocale);
 }

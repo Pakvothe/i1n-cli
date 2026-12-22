@@ -109,6 +109,7 @@ function applyServerOnlyToLocalFiles(
   localWordings: Wording[],
   localesDir: string,
   parser: ReturnType<typeof getParser>,
+  sourceLocale: string,
 ): void {
   if (serverOnly.length === 0) return;
 
@@ -150,7 +151,7 @@ function applyServerOnlyToLocalFiles(
     name: code,
   }));
 
-  parser.write(localesDir, wordingsForWrite, languagesForWrite);
+  parser.write(localesDir, wordingsForWrite, languagesForWrite, sourceLocale);
 }
 
 /**
@@ -628,6 +629,7 @@ export const pushCommand = new Command("push")
           wordings,
           config.localesDir,
           parser,
+          config.sourceLocale,
         );
         soSpinner.stop(
           `Wrote ${resolvedServerOnly.length} update(s) to locale files`,

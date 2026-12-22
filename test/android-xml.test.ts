@@ -48,7 +48,7 @@ const DAYS = [
 ];
 
 describe("android-xml write: files without plurals or arrays", () => {
-  it("produces exactly the output of previous versions", () => {
+  it("appends new keys, keeps the rest and escapes quotes for Android", () => {
     put("values", '    <string name="old">Old</string>', "    <!-- note -->");
     androidXmlParser.write(
       dir,
@@ -63,8 +63,10 @@ describe("android-xml write: files without plurals or arrays", () => {
 
     expect(get("values")).toBe(
       resources(
+        '    <string name="old">Old</string>',
+        "    <!-- note -->",
         '    <string name="a"></string>',
-        '    <string name="b">&quot;A&quot; &amp; &lt;b&gt;it&apos;s&lt;/b&gt;</string>',
+        `    <string name="b">\\"A\\" &amp; &lt;b&gt;it\\'s&lt;/b&gt;</string>`,
         '    <string name="msgs_one">%d message</string>',
         '    <string name="msgs_other">%d messages</string>',
       ),
@@ -124,7 +126,7 @@ describe("android-xml write: plurals", () => {
       ],
       [EN, RU],
     );
-    expect(get("values-ru_ru")).toBe(
+    expect(get("values-ru-rRU")).toBe(
       resources(
         '    <plurals name="msgs">',
         '        <item quantity="one">A</item>',
@@ -186,7 +188,7 @@ describe("android-xml write: plurals", () => {
     put("values", ...MSGS);
     androidXmlParser.write(dir, [wording("app", { en: "App" })], [EN]);
     expect(get("values")).toBe(
-      resources('    <string name="app">App</string>', ...MSGS),
+      resources(...MSGS, '    <string name="app">App</string>'),
     );
   });
 
@@ -202,7 +204,7 @@ describe("android-xml write: plurals", () => {
       [EN],
     );
     expect(get("values")).toBe(
-      resources('    <string name="step_one">First</string>', ...MSGS),
+      resources(...MSGS, '    <string name="step_one">First</string>'),
     );
   });
 
@@ -228,7 +230,7 @@ describe("android-xml write: plurals", () => {
     );
     androidXmlParser.write(dir, [wording("msgs_other", { en: "new" })], [EN]);
     expect(get("values")).toBe(`${HEADER}
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources xmlns:tools="http://schemas.android.com/tools" xmlns:unused="urn:x">
     <plurals name="msgs" tools:ignore="UnusedQuantity">
         <item quantity="other">new</item>
     </plurals>
@@ -248,9 +250,9 @@ describe("android-xml write: arrays", () => {
       [EN, ES, RU],
     );
     const app = '    <string name="app">App</string>';
-    expect(get("values")).toBe(resources(app, ...DAYS));
-    expect(get("values-es")).toBe(resources(app, ...dias));
-    expect(get("values-ru_ru")).toBe(resources(app));
+    expect(get("values")).toBe(resources(...DAYS, app));
+    expect(get("values-es")).toBe(resources(...dias, app));
+    expect(get("values-ru-rRU")).toBe(resources(app));
   });
 
   it("keeps <array>, <integer-array> and self-closing arrays", () => {
@@ -267,6 +269,8 @@ describe("android-xml write: arrays", () => {
   it("does not resurrect commented-out plurals and arrays", () => {
     put("values", "    <!--", ...MSGS, ...DAYS, "    -->");
     androidXmlParser.write(dir, [wording("app", { en: "App" })], [EN]);
-    expect(get("values")).toBe(resources('    <string name="app">App</string>'));
+    expect(get("values")).toBe(
+      resources("    <!--", ...MSGS, ...DAYS, "    -->", '    <string name="app">App</string>'),
+    );
   });
 });

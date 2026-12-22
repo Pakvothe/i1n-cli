@@ -40,8 +40,17 @@ export interface PushStateV2 {
 
 const EMPTY_STATE: PushStateV2 = { version: 2, wordings: {} };
 
+/** Android allows no files directly inside `res/`: the state goes next to it. */
 function statePath(localesDir: string): string {
-  return path.join(localesDir, STATE_FILE);
+  const dir = path.resolve(localesDir);
+  const isAndroidRes = path.basename(dir) === "res" && fs.existsSync(path.join(dir, "values"));
+  return path.join(isAndroidRes ? path.dirname(dir) : dir, STATE_FILE);
+}
+
+/** Where earlier versions left the state of an Android project, if it moved. */
+export function legacyStatePath(localesDir: string): string | null {
+  const old = path.join(path.resolve(localesDir), STATE_FILE);
+  return old === statePath(localesDir) ? null : old;
 }
 
 function entryKey(namespace: string, key: string): string {
@@ -56,7 +65,9 @@ function entryKey(namespace: string, key: string): string {
  * "fresh-checkout" (which falls back to server baseline).
  */
 export function readPushState(localesDir: string): PushStateV2 {
-  const filePath = statePath(localesDir);
+  let filePath = statePath(localesDir);
+  const legacy = legacyStatePath(localesDir);
+  if (!fs.existsSync(filePath) && legacy) filePath = legacy;
   if (!fs.existsSync(filePath)) return { ...EMPTY_STATE };
 
   let parsed: unknown;

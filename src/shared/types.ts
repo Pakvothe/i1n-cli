@@ -66,7 +66,8 @@ export interface ParseResult {
 
 export interface I1nParser {
   read(localesDir: string, sourceLocale: string): ParseResult;
-  write(localesDir: string, wordings: Wording[], languages: Language[]): void;
+  /** `sourceLocale` matters to the native formats, where its folder is special. */
+  write(localesDir: string, wordings: Wording[], languages: Language[], sourceLocale?: string): void;
   extensions: string[];
 }
 

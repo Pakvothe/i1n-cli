@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { I1nParser, Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
 import { safePathSegment } from "./utils.js";
+import { collect, isSourceCode, listFolders, readPlan, writeTargets } from "./native-locales.js";
 
 const STRING_REGEX = /<string\s+name="([^"]+)">([\s\S]*?)<\/string>/g;
 const PLURAL_REGEX = /<plurals\s+name="([^"]+)">([\s\S]*?)<\/plurals>/g;
@@ -15,20 +16,37 @@ const ITEM_REGEX = /<item(?=[\s/>])([^>]*?)(?:\/>|>([\s\S]*?)<\/item\s*>)/g;
 const PLURAL_KEY_REGEX = /^(.+)_(zero|one|two|few|many|other)$/;
 const QUANTITIES = ["zero", "one", "two", "few", "many", "other"];
 
+/** Inline tags Android understands, kept as markup when the source uses them. */
+const MARKUP_REGEX =
+  /(<\/?(?:b|i|u|em|strong|a|font|big|small|sup|sub|tt|strike|xliff:g)(?:\s[^<>]*)?\/?>)/;
+
 interface LocalPlural {
   /** The element exactly as it is in the file. */
   raw: string;
   /** Attributes of the opening tag, with their leading whitespace. */
   attrs: string;
-  items: Map<string, string>;
+  start: number;
+  end: number;
 }
 
-/** What a local strings.xml has that the server's flat keys can't represent. */
+interface LocalString {
+  start: number;
+  end: number;
+  /** Opening tag as written, attributes included. */
+  open: string;
+  body: string;
+  untranslatable: boolean;
+}
+
+/** What a local strings.xml has, with the position of each element. */
 interface LocalResources {
+  content: string;
   strings: Set<string>;
+  elements: Map<string, LocalString>;
+  untranslatable: Set<string>;
+  /** Strings that are commented out: they are not added again. */
+  commented: Set<string>;
   plurals: Map<string, LocalPlural>;
-  /** Arrays are never sent to the server, so they are kept verbatim. */
-  arrays: string[];
   /** `xmlns:*` declarations of the <resources> tag, by prefix. */
   namespaces: Map<string, string>;
 }
@@ -36,24 +54,16 @@ interface LocalResources {
 export const androidXmlParser: I1nParser = {
   extensions: [".xml"],
 
-  read(localesDir: string, _sourceLocale: string): ParseResult {
+  read(localesDir: string, sourceLocale: string): ParseResult {
     const fullDir = path.resolve(localesDir);
     const warnings: ParseWarning[] = [];
 
     if (!fs.existsSync(fullDir)) return { wordings: [], warnings };
 
-    const entries = fs.readdirSync(fullDir, { withFileTypes: true });
-    const valueDirs = entries.filter(
-      (e) => e.isDirectory() && e.name.startsWith("values"),
-    );
-
     const wordingMap = new Map<string, Wording>();
+    const { files } = readPlan("android", fullDir, "strings.xml", sourceLocale);
 
-    for (const dir of valueDirs) {
-      const locale = dir.name === "values" ? "en" : dir.name.replace("values-", "");
-      const stringsPath = path.join(fullDir, dir.name, "strings.xml");
-      if (!fs.existsSync(stringsPath)) continue;
-
+    for (const { locale, path: stringsPath } of files) {
       let content: string;
       try {
         content = fs.readFileSync(stringsPath, "utf-8");
@@ -70,53 +80,13 @@ export const androidXmlParser: I1nParser = {
         continue;
       }
 
-      const stringRegex = new RegExp(STRING_REGEX.source, "g");
-      let match: RegExpExecArray | null;
-
-      while ((match = stringRegex.exec(content)) !== null) {
-        const key = match[1];
-        if (!key) continue;
-        const value = unescapeXml(match[2]);
-        const mapKey = `strings::${key}`;
-
-        const existing = wordingMap.get(mapKey);
-        if (existing) {
-          existing.value_json[locale] = value;
-        } else {
-          wordingMap.set(mapKey, {
-            key,
-            namespace: "strings",
-            value_json: { [locale]: value },
-          });
-        }
+      for (const [, key, body] of content.matchAll(STRING_REGEX)) {
+        if (key) collect(wordingMap, "strings", locale, key, decodeValue(body));
       }
 
-      const pluralRegex = new RegExp(PLURAL_REGEX.source, "g");
-      let pluralMatch: RegExpExecArray | null;
-
-      while ((pluralMatch = pluralRegex.exec(content)) !== null) {
-        const baseName = pluralMatch[1];
-        const body = pluralMatch[2];
-
-        const itemRegex = new RegExp(PLURAL_ITEM_REGEX.source, "g");
-        let itemMatch: RegExpExecArray | null;
-
-        while ((itemMatch = itemRegex.exec(body)) !== null) {
-          const quantity = itemMatch[1];
-          const value = unescapeXml(itemMatch[2]);
-          const key = `${baseName}_${quantity}`;
-          const mapKey = `strings::${key}`;
-
-          const existing = wordingMap.get(mapKey);
-          if (existing) {
-            existing.value_json[locale] = value;
-          } else {
-            wordingMap.set(mapKey, {
-              key,
-              namespace: "strings",
-              value_json: { [locale]: value },
-            });
-          }
+      for (const [, baseName, pluralBody] of content.matchAll(PLURAL_REGEX)) {
+        for (const [, quantity, body] of pluralBody.matchAll(PLURAL_ITEM_REGEX)) {
+          collect(wordingMap, "strings", locale, `${baseName}_${quantity}`, decodeValue(body));
         }
       }
     }
@@ -124,71 +94,257 @@ export const androidXmlParser: I1nParser = {
     return { wordings: Array.from(wordingMap.values()), warnings };
   },
 
-  write(localesDir: string, wordings: Wording[], languages: Language[]): void {
+  write(
+    localesDir: string,
+    wordings: Wording[],
+    languages: Language[],
+    sourceLocale = "en",
+  ): void {
     const fullDir = path.resolve(localesDir);
 
     // The server stores plurals as flat keys (`msgs_one`). The local files say
-    // which of those are plurals. All languages count, so a language that has
+    // which of those are plurals. All folders count, so a language that has
     // no file yet still gets <plurals>.
     const localByDir = readLocalResources(fullDir);
     const pluralNames = new Set<string>();
     for (const local of localByDir.values()) {
       for (const name of local.plurals.keys()) pluralNames.add(name);
     }
+    const source = localByDir.get("values");
+    const elsewhere = namesInOtherFiles(path.join(fullDir, "values"));
 
     const sorted = [...wordings].sort((a, b) => a.key.localeCompare(b.key));
+    const allCodes = new Set(languages.map((l) => l.code));
+    for (const w of wordings) {
+      for (const code of Object.keys(w.value_json)) allCodes.add(code);
+    }
+    const folders = listFolders("android", fullDir);
 
     for (const lang of languages) {
-      const safeLang = safePathSegment(lang.code);
-      const dirName = safeLang === "en" ? "values" : `values-${safeLang}`;
-      const langDir = path.join(fullDir, dirName);
-      fs.mkdirSync(langDir, { recursive: true });
+      safePathSegment(lang.code);
+      const targets = writeTargets("android", folders, lang.code, allCodes, sourceLocale);
+      const isSource = isSourceCode(lang.code, sourceLocale);
 
-      const local = localByDir.get(dirName);
-      const strings: string[] = [];
-      const serverPlurals = new Map<string, Map<string, string>>();
-
+      const values = new Map<string, string>();
       for (const wording of sorted) {
         const value = wording.value_json[lang.code];
         if (value === undefined) continue;
-
-        const [, name, quantity] = PLURAL_KEY_REGEX.exec(wording.key) ?? [];
-        if (name && pluralNames.has(name)) {
-          const items = serverPlurals.get(name) ?? new Map<string, string>();
-          items.set(quantity, value);
-          serverPlurals.set(name, items);
-          // Unless this file declares a <string> with that name next to the
-          // <plurals>, the key is only a plural item.
-          const isAlsoString =
-            local?.plurals.has(name) && local.strings.has(wording.key);
-          if (!isAlsoString) continue;
-        }
-
-        strings.push(`    <string name="${escapeXml(wording.key)}">${escapeXml(value)}</string>`);
+        if (!isSource && source?.untranslatable.has(wording.key)) continue;
+        // Commented out in the default language: don't bring it back
+        if (source?.commented.has(wording.key) && !source.elements.has(wording.key)) continue;
+        values.set(wording.key, value);
       }
 
-      const structured = [
-        ...renderPlurals(serverPlurals, local),
-        ...(local?.arrays ?? []),
-      ];
+      for (const dirName of [...targets.full, ...targets.updateOnly]) {
+        const append = targets.full.includes(dirName);
+        const stringsPath = path.join(fullDir, safePathSegment(dirName), "strings.xml");
+        const local = localByDir.get(dirName);
 
-      const lines = [
-        '<?xml version="1.0" encoding="utf-8"?>',
-        `<resources${usedNamespaces(structured, local)}>`,
-        ...strings,
-        ...structured.map((element) => `    ${element}`),
-        "</resources>",
-        "",
-      ];
+        let next: string;
+        if (local && /<\/resources\s*>/.test(local.content)) {
+          next = updateResources(local, values, pluralNames, source, elsewhere, append, isSource);
+        } else if (local?.content.trim() && !/<resources(?=[\s/>])/.test(local.content)) {
+          throw new Error(`Not a valid Android resources XML file: ${stringsPath}`);
+        } else if (append) {
+          next = newResources(values, pluralNames, source);
+        } else {
+          continue;
+        }
 
-      fs.writeFileSync(
-        path.join(langDir, "strings.xml"),
-        lines.join("\n"),
-        "utf-8",
-      );
+        fs.mkdirSync(path.dirname(stringsPath), { recursive: true });
+        // Written even when unchanged: the modification time is what tells a
+        // synced file apart from a leftover folder of an older version.
+        fs.writeFileSync(stringsPath, next, "utf-8");
+      }
     }
   },
 };
+
+/** A translation file that didn't exist yet. */
+function newResources(
+  values: Map<string, string>,
+  pluralNames: Set<string>,
+  source: LocalResources | undefined,
+): string {
+  const strings: string[] = [];
+  const serverPlurals = new Map<string, Map<string, string>>();
+
+  for (const [key, value] of values) {
+    const [, name, quantity] = PLURAL_KEY_REGEX.exec(key) ?? [];
+    if (name && pluralNames.has(name)) {
+      const items = serverPlurals.get(name) ?? new Map<string, string>();
+      items.set(quantity, value);
+      serverPlurals.set(name, items);
+      // Unless the source declares a <string> with that name next to the
+      // <plurals>, the key is only a plural item.
+      if (!(source?.plurals.has(name) && source.strings.has(key))) continue;
+    }
+    strings.push(renderString(key, value, source));
+  }
+
+  const elements = [...strings];
+  for (const [name, items] of serverPlurals) {
+    const plural = renderPlural(name, items, source);
+    if (plural) elements.push(plural);
+  }
+
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    `<resources${usedNamespaces(elements, source)}>`,
+    ...elements.map((element) => `    ${element}`),
+    "</resources>",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Changes only the values that differ. Comments, attributes, arrays, colors
+ * and strings the server doesn't have stay as they are.
+ */
+function updateResources(
+  local: LocalResources,
+  values: Map<string, string>,
+  pluralNames: Set<string>,
+  source: LocalResources | undefined,
+  elsewhere: Set<string>,
+  append: boolean,
+  isSource: boolean,
+): string {
+  const { content } = local;
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const edits: { start: number; end: number; text: string }[] = [];
+  const serverPlurals = new Map<string, Map<string, string>>();
+  const additions: string[] = [];
+  // Plural items that an older i1n wrote as <string> in a translation file
+  const flattened = new Map<string, LocalString[]>();
+
+  for (const [key, value] of values) {
+    const [, name, quantity] = PLURAL_KEY_REGEX.exec(key) ?? [];
+    if (name && pluralNames.has(name)) {
+      const items = serverPlurals.get(name) ?? new Map<string, string>();
+      items.set(quantity, value);
+      serverPlurals.set(name, items);
+      if (!(source?.plurals.has(name) && source.strings.has(key))) {
+        const leftover = local.elements.get(key);
+        if (leftover && !isSource && source?.plurals.has(name)) {
+          flattened.set(name, [...(flattened.get(name) ?? []), leftover]);
+        }
+        continue;
+      }
+    }
+
+    const element = local.elements.get(key);
+    if (element) {
+      if (element.untranslatable && !isSource) continue;
+      if (decodeValue(element.body) === decodeValue(value)) continue;
+      edits.push({
+        start: element.start,
+        end: element.end,
+        text: `${element.open}${encodeValue(value, hasMarkup(element.body))}</string>`,
+      });
+    } else if (append && !local.commented.has(key) && !(isSource && elsewhere.has(key))) {
+      additions.push(renderString(key, value, source));
+    }
+  }
+
+  for (const [name, items] of serverPlurals) {
+    const existing = local.plurals.get(name);
+    if (existing) {
+      const text = updatePlural(existing, items, eol);
+      if (text !== existing.raw) edits.push({ start: existing.start, end: existing.end, text });
+    } else if (append) {
+      const plural = renderPlural(name, items, source);
+      if (plural) additions.push(plural);
+      else continue;
+    } else {
+      continue;
+    }
+
+    // The <plurals> replaces them; lint fails a release build if they stay
+    for (const { start, end } of flattened.get(name) ?? []) {
+      const lineStart = content.lastIndexOf("\n", start) + 1;
+      const alone = content.slice(lineStart, start).trim() === "";
+      const lineEnd = content.startsWith(eol, end) ? end + eol.length : end;
+      edits.push({ start: alone ? lineStart : start, end: alone ? lineEnd : end, text: "" });
+    }
+  }
+
+  let next = content;
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) {
+    next = next.slice(0, start) + text + next.slice(end);
+  }
+
+  if (additions.length > 0) {
+    const close = next.lastIndexOf("</resources");
+    const block = additions.map((a) => `    ${a.split("\n").join(eol)}${eol}`).join("");
+    const head = next.slice(0, close);
+    next = head + (head.endsWith("\n") ? "" : eol) + block + next.slice(close);
+
+    const missing = [...(source?.namespaces ?? [])]
+      .filter(([prefix]) => !local.namespaces.has(prefix))
+      .filter(([prefix]) => additions.some((a) => a.includes(`${prefix}:`)))
+      .map(([, declaration]) => ` ${declaration}`)
+      .join("");
+    if (missing) next = next.replace(/<resources(?=[\s>])/, `<resources${missing}`);
+  }
+
+  return next;
+}
+
+function renderString(key: string, value: string, source: LocalResources | undefined): string {
+  const markup = hasMarkup(source?.elements.get(key)?.body ?? "");
+  return `<string name="${escapeXml(key)}">${encodeValue(value, markup)}</string>`;
+}
+
+function renderPlural(
+  name: string,
+  items: Map<string, string>,
+  source: LocalResources | undefined,
+): string | null {
+  // Android throws at runtime when a plural has no `other`. Without the
+  // element it falls back to the default language.
+  if (!items.has("other")) return null;
+  return [
+    `<plurals${source?.plurals.get(name)?.attrs ?? ` name="${escapeXml(name)}"`}>`,
+    ...QUANTITIES.filter((q) => items.has(q)).map(
+      (q) => `        <item quantity="${q}">${encodeValue(items.get(q)!, false)}</item>`,
+    ),
+    "    </plurals>",
+  ].join("\n");
+}
+
+/** Updates the items that changed and adds the quantities that are missing. */
+function updatePlural(plural: LocalPlural, items: Map<string, string>, eol: string): string {
+  const seen = new Set<string>();
+  let next = plural.raw.replace(ITEM_REGEX, (raw: string, attrs: string, body = "") => {
+    const quantity = attribute(attrs, "quantity");
+    if (!quantity) return raw;
+    seen.add(quantity);
+    const value = items.get(quantity);
+    if (value === undefined || decodeValue(body) === decodeValue(value)) return raw;
+    return `<item${attrs.trimEnd()}>${encodeValue(value, hasMarkup(body))}</item>`;
+  });
+
+  const missing = QUANTITIES.filter((q) => items.has(q) && !seen.has(q))
+    .map((q) => `    <item quantity="${q}">${encodeValue(items.get(q)!, false)}</item>${eol}    `)
+    .join("");
+  if (missing) {
+    next = next.replace(/<\/plurals\s*>$/, (close) => `${missing}${close}`);
+  }
+  return next;
+}
+
+/** Names declared in other files of `values/`, which must not be duplicated. */
+function namesInOtherFiles(valuesDir: string): Set<string> {
+  const names = new Set<string>();
+  if (!fs.existsSync(valuesDir)) return names;
+  for (const file of fs.readdirSync(valuesDir)) {
+    if (file === "strings.xml" || !file.endsWith(".xml")) continue;
+    const content = fs.readFileSync(path.join(valuesDir, file), "utf-8");
+    for (const [, name] of content.matchAll(/<string\s+name="([^"]+)"/g)) names.add(name);
+  }
+  return names;
+}
 
 /** Reads the resources of every `values*` directory, by directory name. */
 function readLocalResources(fullDir: string): Map<string, LocalResources> {
@@ -200,7 +356,7 @@ function readLocalResources(fullDir: string): Map<string, LocalResources> {
     const stringsPath = path.join(fullDir, entry.name, "strings.xml");
     if (!fs.existsSync(stringsPath)) continue;
     // A read error is thrown on purpose: overwriting a file we couldn't read
-    // could delete its plurals and arrays.
+    // could delete its contents.
     byDir.set(entry.name, parseResources(fs.readFileSync(stringsPath, "utf-8")));
   }
 
@@ -209,35 +365,51 @@ function readLocalResources(fullDir: string): Map<string, LocalResources> {
 
 function parseResources(content: string): LocalResources {
   const result: LocalResources = {
+    content,
     strings: new Set(),
+    elements: new Map(),
+    untranslatable: new Set(),
+    commented: new Set(),
     plurals: new Map(),
-    arrays: [],
     namespaces: new Map(),
   };
 
   for (const match of content.matchAll(RESOURCE_REGEX)) {
     const [raw, tag, attrs = "", body = ""] = match;
-    if (!tag) continue; // comment or CDATA
-
-    if (tag !== "string" && tag !== "plurals") {
-      result.arrays.push(raw);
+    if (!tag) {
+      if (raw.startsWith("<!--")) {
+        for (const [, name] of raw.matchAll(/<string\s+name="([^"]+)"/g)) {
+          result.commented.add(name);
+        }
+      }
       continue;
     }
+
+    if (tag !== "string" && tag !== "plurals") continue;
 
     const name = attribute(attrs, "name");
     if (!name) continue;
+    const start = match.index ?? 0;
+    const end = start + raw.length;
 
-    if (tag === "string") {
-      result.strings.add(name);
+    if (tag === "plurals") {
+      result.plurals.set(name, { raw, attrs: attrs.trimEnd(), start, end });
       continue;
     }
 
-    const items = new Map<string, string>();
-    for (const [, itemAttrs, itemBody = ""] of body.matchAll(ITEM_REGEX)) {
-      const quantity = attribute(itemAttrs, "quantity");
-      if (quantity) items.set(quantity, unescapeXml(itemBody));
-    }
-    result.plurals.set(name, { raw, attrs: attrs.trimEnd(), items });
+    const untranslatable = attribute(attrs, "translatable") === "false";
+    const selfClosing = match[3] === undefined;
+    result.strings.add(name);
+    if (untranslatable) result.untranslatable.add(name);
+    result.elements.set(name, {
+      start,
+      end,
+      body,
+      open: selfClosing
+        ? `<string${attrs.trimEnd()}>`
+        : raw.slice(0, raw.indexOf(">", "<string".length + attrs.length) + 1),
+      untranslatable,
+    });
   }
 
   const rootAttrs = /<resources(?=[\s/>])([^>]*)>/.exec(content)?.[1] ?? "";
@@ -255,53 +427,45 @@ function attribute(attrs: string, name: string): string | undefined {
   return match?.[1] ?? match?.[2];
 }
 
-/**
- * Server values win. Quantities or whole plurals that exist only locally are
- * kept, and an element with nothing to update keeps its original text.
- */
-function renderPlurals(
-  server: Map<string, Map<string, string>>,
-  local: LocalResources | undefined,
-): string[] {
-  const names = new Set([...server.keys(), ...(local?.plurals.keys() ?? [])]);
-  const rendered: string[] = [];
-
-  for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
-    const existing = local?.plurals.get(name);
-    const updates = server.get(name) ?? new Map<string, string>();
-
-    const changed = [...updates].some(([q, value]) => existing?.items.get(q) !== value);
-    if (existing && !changed) {
-      rendered.push(existing.raw);
-      continue;
-    }
-
-    const items = new Map([...(existing?.items ?? []), ...updates]);
-
-    // Android throws at runtime when a plural has no `other`. Without the
-    // element it falls back to the default language.
-    if (!existing && !items.has("other")) continue;
-
-    rendered.push(
-      [
-        `<plurals${existing?.attrs ?? ` name="${escapeXml(name)}"`}>`,
-        ...QUANTITIES.filter((q) => items.has(q)).map(
-          (q) => `        <item quantity="${q}">${escapeXml(items.get(q)!)}</item>`,
-        ),
-        "    </plurals>",
-      ].join("\n"),
-    );
-  }
-
-  return rendered;
-}
-
-/** The `xmlns:*` declarations that the kept elements still need. */
-function usedNamespaces(elements: string[], local: LocalResources | undefined): string {
-  return [...(local?.namespaces ?? [])]
+/** The `xmlns:*` declarations that the new elements need. */
+function usedNamespaces(elements: string[], source: LocalResources | undefined): string {
+  return [...(source?.namespaces ?? [])]
     .filter(([prefix]) => elements.some((element) => element.includes(`${prefix}:`)))
     .map(([, declaration]) => ` ${declaration}`)
     .join("");
+}
+
+function hasMarkup(body: string): boolean {
+  return !body.startsWith("<![CDATA[") && MARKUP_REGEX.test(body);
+}
+
+/**
+ * Android reads an unescaped apostrophe or quote as syntax: aapt2 fails on the
+ * first and drops the second. A value wrapped in quotes is already literal,
+ * and CDATA blocks are left as they come.
+ */
+function encodeValue(value: string, markup: boolean): string {
+  if (value.startsWith("<![CDATA[")) return value;
+  const parts = markup ? value.split(new RegExp(MARKUP_REGEX.source, "g")) : [value];
+  const literal = value.length > 1 && value.startsWith('"') && value.endsWith('"');
+
+  const encoded = parts
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      const xml = part.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return literal ? xml : xml.replace(/(?<!\\)(['"])/g, "\\$1");
+    })
+    .join("");
+
+  // A leading @ or ? is a resource reference unless it is escaped
+  const reference = /^(@null$|@[\w.]*:?\w+\/|\?(attr\/|android:))/.test(value);
+  return !reference && /^[@?]/.test(encoded) ? `\\${encoded}` : encoded;
+}
+
+/** XML entities and the Android escapes for quotes, `@` and `?`. */
+function decodeValue(body: string): string {
+  const text = unescapeXml(body);
+  return body.startsWith("<![CDATA[") ? text : text.replace(/(?<!\\)\\(['"@?])/g, "$1");
 }
 
 function escapeXml(text: string): string {

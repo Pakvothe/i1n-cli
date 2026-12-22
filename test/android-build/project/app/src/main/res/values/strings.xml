@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- pull must keep this file as the developer wrote it -->
+    <string name="hello">Hello</string>
+    <string name="at">at</string>
+    <string name="brand" translatable="false">Acme</string>
+    <plurals name="messages">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <color name="accent">#ff0000</color>
+</resources>
