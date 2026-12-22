@@ -128,6 +128,8 @@ export interface TranslateResponse {
   cached: Record<string, string>;
   queued: number;
   credits_used: number;
+  /** Missing on older servers and when nothing was queued. */
+  queued_at?: string;
 }
 
 export interface EstimateTranslateResponse {
@@ -147,6 +149,8 @@ export interface TranslationProgressResponse {
   completed: number;
   remaining: number;
   status: "processing" | "done";
+  /** Only sent by newer servers, when `since` was given. */
+  failed?: number;
 }
 
 export interface ValidateResponse {

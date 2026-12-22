@@ -27,6 +27,8 @@ let calls: Call[] = [];
 let locked = false;
 /** Actions this server doesn't know, as an older deployment would. */
 let unknownActions: string[] = [];
+/** Set to have something to translate; see `translation-progress` below. */
+let translationFailures: number | null | undefined;
 let clock = 0;
 
 const now = () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString();
@@ -82,8 +84,19 @@ function respond(action: string, params: any): unknown {
         ai_cost_per_item: 2,
         cache_count: 0,
         ai_count: 0,
-        estimated_cost: 0,
+        estimated_cost: translationFailures === undefined ? 0 : 4,
         languages: [],
+      };
+    case "translate":
+      return { cached: {}, queued: 2, credits_used: 0, queued_at: "2026-01-01T00:00:00.000Z" };
+    case "translation-progress":
+      return {
+        total: 0,
+        completed: 0,
+        remaining: 0,
+        status: "done",
+        // `null` stands for an older server, which doesn't send the field.
+        ...(translationFailures !== null && { failed: translationFailures }),
       };
   }
 }
@@ -121,6 +134,7 @@ beforeEach(() => {
   calls = [];
   locked = false;
   unknownActions = [];
+  translationFailures = undefined;
 });
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -372,6 +386,34 @@ describe("contract: push", () => {
     const { code, output } = await run(dir, "push");
     expect(code).toBe(0);
     expect(output).toContain("0 created, 1 updated");
+  });
+});
+
+describe("contract: failed translations", () => {
+  async function pushAndTranslate(failed: number | null) {
+    translationFailures = failed;
+    const dir = newWorkdir();
+    writeLocale(dir, "en_us", { cart: { empty: "Your cart is empty" } });
+    return run(dir, "push", "--translate");
+  }
+
+  test("warns how many failed and how to retry, with the same exit code", async () => {
+    const { code, output } = await pushAndTranslate(1);
+
+    expect(output).toContain("1 of 2 AI translations failed");
+    expect(output).toContain("i1n push --translate");
+    expect(output).not.toContain("Translation complete (2 items)");
+    expect(code).toBe(0);
+    expect(calls.find((c) => c.action === "translation-progress")!.params.since).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  test("says complete when the server reports none, or is too old to report", async () => {
+    for (const failed of [0, null]) {
+      const { code, output } = await pushAndTranslate(failed);
+      expect(output).toContain("Translation complete (2 items)");
+      expect(output).not.toContain("translations failed");
+      expect(code).toBe(0);
+    }
   });
 });
 
