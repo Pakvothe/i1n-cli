@@ -2,6 +2,10 @@ import { Command } from "commander";
 import * as p from "@clack/prompts";
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
+import {
+  CLI_RETRY_HINT,
+  failedTranslationsWarning,
+} from "../../shared/translation-failures.js";
 import { executePull } from "./pull.js";
 import type { ProjectLimitsResponse } from "../../shared/types.js";
 
@@ -261,6 +265,7 @@ export const addLanguageCommand = new Command("add-language")
         let lastCompleted = 0;
         let consecutiveErrors = 0;
         let translationDone = false;
+        let failed = 0;
 
         while (true) {
           if (Date.now() - pollStartTime > MAX_WAIT_MS || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
@@ -272,10 +277,11 @@ export const addLanguageCommand = new Command("add-language")
           try {
             const progress = await callCliSync(
               "translation-progress",
-              { project_id: config.projectId },
+              { project_id: config.projectId, since: result.queued_at },
               config.apiKey,
             );
             consecutiveErrors = 0;
+            failed = progress.failed ?? 0;
 
             if (progress.status === "done") {
               translationDone = true;
@@ -318,10 +324,18 @@ export const addLanguageCommand = new Command("add-language")
         }
 
         if (translationDone) {
-          aiSpinner.stop(`Translation complete (${result.queued} items)`);
+          aiSpinner.stop(
+            failed
+              ? "Translation finished with errors"
+              : `Translation complete (${result.queued} items)`,
+          );
         } else {
           aiSpinner.stop("Translation still processing in the background.");
           p.log.info("Run `i1n pull` in a few minutes to fetch completed translations.");
+        }
+
+        if (failed) {
+          p.log.warn(failedTranslationsWarning(failed, result.queued, CLI_RETRY_HINT));
         }
       }
 

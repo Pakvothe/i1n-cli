@@ -2,7 +2,7 @@ import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
 import { text, error } from "./helpers.js";
-import { waitForTranslation } from "./wait-for-translation.js";
+import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
 
 export async function handleTranslate({ languages }: { languages: string }) {
   const config = readProjectConfig();
@@ -72,16 +72,8 @@ export async function handleTranslate({ languages }: { languages: string }) {
   if (translateResult.queued > 0) {
     messages.push(`${translateResult.queued} items queued for AI translation. Waiting...`);
 
-    const waitResult = await waitForTranslation(config.projectId, config.apiKey);
-
-    if (waitResult.done) {
-      messages.push("AI translation complete.");
-    } else {
-      messages.push(
-        `Translation is still processing in the background (${waitResult.completed} completed so far). ` +
-        `Use the i1n_pull tool in 2-3 minutes to fetch the completed translations.`,
-      );
-    }
+    const waitResult = await waitForTranslation(config.projectId, config.apiKey, translateResult.queued_at);
+    messages.push(waitMessage(waitResult, translateResult.queued));
   }
 
   if (translateResult.credits_used > 0) {
