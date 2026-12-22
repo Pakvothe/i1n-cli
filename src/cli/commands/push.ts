@@ -6,6 +6,10 @@ import { Command } from "commander";
 import * as p from "@clack/prompts";
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
+import {
+  CLI_RETRY_HINT,
+  failedTranslationsWarning,
+} from "../../shared/translation-failures.js";
 import { getParser } from "../../parsers/index.js";
 import {
   buildNextState,
@@ -157,26 +161,28 @@ function applyServerOnlyToLocalFiles(
 
 /**
  * Polls translation progress until done. Updates spinner message with % and ETA.
- * Returns true if completed, false if timed out.
+ * `done` is false if it timed out; `failed` counts translations that gave up.
  */
 async function waitForTranslation(
   projectId: string,
   apiKey: string,
   spinner: ReturnType<typeof p.spinner>,
-): Promise<boolean> {
+  since?: string,
+): Promise<{ done: boolean; failed: number }> {
   const startTime = Date.now();
   let lastMessage = "";
   let pollInterval = 500;
   let lastCompleted = 0;
   let consecutiveErrors = 0;
+  let failed = 0;
 
   while (true) {
     if (Date.now() - startTime > MAX_WAIT_MS) {
-      return false;
+      return { done: false, failed };
     }
 
     if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-      return false;
+      return { done: false, failed };
     }
 
     await new Promise((resolve) => setTimeout(resolve, pollInterval));
@@ -185,7 +191,7 @@ async function waitForTranslation(
     try {
       progress = await callCliSync(
         "translation-progress",
-        { project_id: projectId },
+        { project_id: projectId, since },
         apiKey,
       );
       consecutiveErrors = 0;
@@ -195,8 +201,10 @@ async function waitForTranslation(
       continue;
     }
 
+    failed = progress.failed ?? 0;
+
     if (progress.status === "done") {
-      return true;
+      return { done: true, failed };
     }
 
     const { total, completed, remaining } = progress;
@@ -520,7 +528,11 @@ export const pushCommand = new Command("push")
         renderConflicts(diff.conflicts);
         p.outro("Push aborted.");
         return;
-      } else if (strategy === "interactive" && process.stdout.isTTY) {
+      } else if (
+        strategy === "interactive" &&
+        process.stdin.isTTY &&
+        process.stdout.isTTY
+      ) {
         // Fresh-machine guard: with no push state, EVERY local/server
         // divergence surfaces as a conflict, which used to produce a wall
         // of per-item prompts. Offer a bulk resolution first, defaulting
@@ -891,6 +903,14 @@ export const pushCommand = new Command("push")
     let shouldTranslate = opts.translate !== undefined;
 
     if (!shouldTranslate) {
+      // The prompt crashes without a terminal (CI, `</dev/null`), and
+      // translating spends credits, so never assume a yes.
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        p.log.info("Run `i1n push --translate` to translate.");
+        p.outro("Done! (push completed)");
+        return;
+      }
+
       const confirm = await p.confirm({
         message: "Translate now?",
       });
@@ -939,13 +959,21 @@ export const pushCommand = new Command("push")
         const aiSpinner = p.spinner();
         aiSpinner.start(`Translating ${result.queued} items with AI...`);
 
-        const completed = await waitForTranslation(config.projectId, config.apiKey, aiSpinner);
+        const { done, failed } = await waitForTranslation(config.projectId, config.apiKey, aiSpinner, result.queued_at);
 
-        if (completed) {
-          aiSpinner.stop(`Translation complete (${result.queued} items)`);
+        if (done) {
+          aiSpinner.stop(
+            failed
+              ? "Translation finished with errors"
+              : `Translation complete (${result.queued} items)`,
+          );
         } else {
           aiSpinner.stop("Translation still processing in the background.");
           p.log.info("Run `i1n pull` in a few minutes to fetch completed translations.");
+        }
+
+        if (failed) {
+          p.log.warn(failedTranslationsWarning(failed, result.queued, CLI_RETRY_HINT));
         }
       }
 
