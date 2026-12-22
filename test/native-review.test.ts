@@ -251,6 +251,34 @@ describe("quotes at both ends", () => {
     expect(read(androidXmlParser).hi).toBe(value);
   });
 
+  // Each one is read as `push` does and written again as `pull` does
+  it.each([
+    [String.raw`\"Hello\"`],
+    [String.raw`\"It\'s here\"`],
+    [String.raw`<b>\"Hello\"</b>`],
+    [String.raw`"He said \"hi\""`],
+  ])("keeps the quotes of %s through push and pull", (body: string) => {
+    put("values", resources(`<string name="hi">${body}</string>`));
+    const pushed = read(androidXmlParser).hi!;
+
+    // The file has another value by the time `pull` writes, so it is replaced
+    put("values", resources('<string name="hi"><b>old</b></string>'));
+    androidXmlParser.write(res, [wording("hi", pushed)], LANGS, "en_us");
+
+    expect(get("values")).toContain(`>${body}</string>`);
+  });
+
+  it("keeps the quotes of a plural item through push and pull", () => {
+    const item = String.raw`<item quantity="other">\"%d\"</item>`;
+    put("values", resources(`<plurals name="files">${item}</plurals>`));
+    const pushed = read(androidXmlParser).files_other!;
+
+    put("values", resources('<plurals name="files"><item quantity="other">old</item></plurals>'));
+    androidXmlParser.write(res, [wording("files_other", pushed)], LANGS, "en_us");
+
+    expect(get("values")).toContain(item);
+  });
+
   it("leaves a wrapped value as it is", () => {
     put("values", resources('<string name="hi">Hi</string>'));
     androidXmlParser.write(res, [wording("hi", `"  Bob's  "`)], LANGS, "en_us");

@@ -531,6 +531,15 @@ function hasMarkup(body: string): boolean {
 }
 
 /**
+ * Whether the text outside of tags is wrapped in quotes that Android reads as
+ * syntax. `"Save" and "Exit"` starts and ends with a quote but is not wrapped.
+ */
+function isWrapped(value: string, markup: boolean): boolean {
+  const parts = markup ? value.split(new RegExp(MARKUP_REGEX.source, "g")) : [value];
+  return /^"(?:[^"\\]|\\[\s\S])*"$/.test(parts.filter((_, i) => i % 2 === 0).join(""));
+}
+
+/**
  * Android reads an unescaped apostrophe or quote as syntax: aapt2 fails on the
  * first and drops the second. A value wrapped in quotes, with no other quote
  * inside, is already literal; CDATA blocks are left as they come.
@@ -538,8 +547,7 @@ function hasMarkup(body: string): boolean {
 function encodeValue(value: string, markup: boolean): string {
   if (value.startsWith("<![CDATA[")) return value;
   const parts = markup ? value.split(new RegExp(MARKUP_REGEX.source, "g")) : [value];
-  // `"Save" and "Exit"` starts and ends with a quote but is not wrapped
-  const literal = /^"(?:[^"\\]|\\[\s\S])*"$/.test(parts.filter((_, i) => i % 2 === 0).join(""));
+  const literal = isWrapped(value, markup);
 
   const encoded = parts
     .map((part, i) => {
@@ -554,11 +562,17 @@ function encodeValue(value: string, markup: boolean): string {
   return !reference && /^[@?]/.test(encoded) ? `\\${encoded}` : encoded;
 }
 
-/** XML entities and the Android escapes for quotes, `@` and `?`. */
+/**
+ * XML entities and the Android escapes for quotes, `@` and `?`. The escapes
+ * stay when removing them would change whether the value is wrapped in quotes:
+ * `write` couldn't tell visible quotes from syntax anymore.
+ */
 function decodeValue(body: string): string {
   if (body.startsWith("<![CDATA[")) return unescapeXml(body);
   const text = unescapeXml(body.replace(/<!--[\s\S]*?-->/g, ""));
-  return text.replace(/(?<!\\)\\(['"@?])/g, "$1");
+  const decoded = text.replace(/(?<!\\)\\(['"@?])/g, "$1");
+  const markup = hasMarkup(body);
+  return isWrapped(decoded, markup) === isWrapped(text, markup) ? decoded : text;
 }
 
 function escapeXml(text: string): string {
