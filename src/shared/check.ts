@@ -1,4 +1,5 @@
-import { compareIcu } from "./icu.js";
+import { compareIcu, icuArgumentTypes } from "./icu.js";
+import { printfSignature, replacePrintf } from "./printf.js";
 import type { I1nProjectConfig, ParseWarning, Wording } from "./types.js";
 import { extractVariables } from "./variables.js";
 
@@ -39,6 +40,27 @@ export interface CheckOptions {
 
 function hasValue(value: string | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+/** What a translation did to the %s / %d of its source, or null when nothing. */
+function printfProblem(source: string, value: string): string | null {
+  const tokens = (text: string): string[] => {
+    const found: string[] = [];
+    replacePrintf(text, token => {
+      found.push(token);
+      return token;
+    });
+    return found;
+  };
+  const expected = tokens(source);
+  if (expected.length === 0) return null;
+
+  // ICU branches repeat tokens as the language needs, so only presence counts.
+  const found = tokens(value);
+  const ok = icuArgumentTypes(source)
+    ? expected.every(token => found.includes(token))
+    : printfSignature(source) === printfSignature(value);
+  return ok ? null : `expected ${expected.join(" ")}, found ${found.join(" ") || "none"}`;
 }
 
 /**
@@ -139,6 +161,19 @@ export function runCheck(
           key: w.key,
           lang,
           detail: `Leaked masking token(s): ${[...new Set(leaked)].join(", ")}`,
+        });
+      }
+
+      // A warning, not an error: an upgrade shouldn't turn a green CI red.
+      const printf = hasValue(sourceValue) ? printfProblem(sourceValue!, value) : null;
+      if (printf) {
+        issues.push({
+          type: "placeholder_mismatch",
+          severity: "warning",
+          namespace: w.namespace,
+          key: w.key,
+          lang,
+          detail: `printf placeholders differ from ${source} (${printf})`,
         });
       }
 

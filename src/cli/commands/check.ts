@@ -28,7 +28,7 @@ function formatIssue(issue: CheckIssue): string {
   return sanitize(`${where}${lang} — ${issue.detail}`);
 }
 
-function printReport(report: CheckReport): void {
+export function printReport(report: CheckReport): void {
   const grouped = new Map<CheckIssue["type"], CheckIssue[]>();
   for (const issue of report.issues) {
     const list = grouped.get(issue.type) ?? [];
@@ -39,6 +39,8 @@ function printReport(report: CheckReport): void {
   for (const [type, label] of Object.entries(ISSUE_LABELS) as [CheckIssue["type"], string][]) {
     const list = grouped.get(type);
     if (!list || list.length === 0) continue;
+    // Errors first: the limit below must never hide what fails the run.
+    list.sort((x, y) => Number(y.severity === "error") - Number(x.severity === "error"));
     const log = list[0].severity === "error" ? p.log.error : p.log.warn;
     log(`${label} (${list.length})`);
     const limit = 20;
@@ -131,7 +133,9 @@ export const checkCommand = new Command("check")
 
     if (report.counts.warnings > 0) {
       p.outro(
-        `No errors. ${report.counts.warnings} warning(s) — run \`i1n push --translate\` to fill gaps.`,
+        report.issues.some(i => i.type === "placeholder_mismatch")
+          ? `No errors. ${report.counts.warnings} warning(s) — review the placeholder ones before shipping.`
+          : `No errors. ${report.counts.warnings} warning(s) — run \`i1n push --translate\` to fill gaps.`,
       );
       process.exit(0);
     }
