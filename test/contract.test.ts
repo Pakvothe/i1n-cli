@@ -294,7 +294,9 @@ describe("contract: push", () => {
     writeLocale(dir, "es_es", { greeting: "Qué tal {name}", cart: { empty: "Tu carrito está vacío" } });
 
     for (const args of [[], ["--strategy", "abort"]]) {
-      await run(dir, "push", ...args);
+      const { code, output } = await run(dir, "push", ...args);
+      expect(output).toContain("Push aborted.");
+      expect(code).toBe(0); // see the note on aborted pushes below
       expect(pushes()).toHaveLength(0);
       expect(readLocale(dir, "es_es").greeting).toBe("Qué tal {name}");
     }
@@ -324,8 +326,42 @@ describe("contract: push", () => {
     const dir = await pulledWorkdir();
     locked = true;
     writeLocale(dir, "en_us", { greeting: "Hi {name}" });
-    const { output } = await run(dir, "push");
+    const { code, output } = await run(dir, "push");
     expect(output).toContain("Project is locked (Read-Only)");
+    expect(code).toBe(0);
+    expect(pushes()).toHaveLength(0);
+  });
+
+  // Aborted pushes exit 0 today, so a pipeline stays green without uploading.
+  // Pinned as is: changing it would turn customers' pipelines red, so it has
+  // to be a deliberate, announced change.
+  test("a failed limits check aborts with exit 0", async () => {
+    const dir = await pulledWorkdir();
+    writeLocale(dir, "en_us", { greeting: "Hi {name}" });
+    unknownActions = ["project-limits"];
+    const { code, output } = await run(dir, "push");
+    expect(output).toContain("Could not check limits");
+    expect(output).toContain("Push aborted.");
+    expect(code).toBe(0);
+    expect(pushes()).toHaveLength(0);
+  });
+
+  test("a rejected key aborts with exit 0", async () => {
+    const dir = newWorkdir("i1n_invented_wrong_key");
+    writeLocale(dir, "en_us", { greeting: "Hi {name}" });
+    const { code, output } = await run(dir, "push");
+    expect(output).toContain("Push aborted.");
+    expect(code).toBe(0);
+    expect(pushes()).toHaveLength(0);
+  });
+
+  test("a failed server read aborts with exit 0", async () => {
+    const dir = newWorkdir();
+    writeLocale(dir, "en_us", { greeting: "Hi {name}" });
+    unknownActions = ["pull"];
+    const { code, output } = await run(dir, "push");
+    expect(output).toContain("Could not fetch server state");
+    expect(code).toBe(0);
     expect(pushes()).toHaveLength(0);
   });
 
