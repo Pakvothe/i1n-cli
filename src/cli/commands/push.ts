@@ -891,6 +891,14 @@ export const pushCommand = new Command("push")
     let shouldTranslate = opts.translate !== undefined;
 
     if (!shouldTranslate) {
+      // The prompt crashes without a terminal (CI, `</dev/null`), and
+      // translating spends credits, so never assume a yes.
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        p.log.info("Run `i1n push --translate` to translate.");
+        p.outro("Done! (push completed)");
+        return;
+      }
+
       const confirm = await p.confirm({
         message: "Translate now?",
       });
