@@ -131,7 +131,9 @@ export const checkCommand = new Command("check")
 
     if (report.counts.warnings > 0) {
       p.outro(
-        `No errors. ${report.counts.warnings} warning(s) — run \`i1n push --translate\` to fill gaps.`,
+        report.issues.some(i => i.type === "placeholder_mismatch")
+          ? `No errors. ${report.counts.warnings} warning(s) — review the placeholder ones before shipping.`
+          : `No errors. ${report.counts.warnings} warning(s) — run \`i1n push --translate\` to fill gaps.`,
       );
       process.exit(0);
     }
