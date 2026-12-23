@@ -109,20 +109,54 @@ describe("ARB names for flutter gen-l10n", () => {
     expect(get("app_es_es.arb")).toEqual({ "@@locale": "es_es", a: "Hola" });
   });
 
-  test("keeps the template and the 1.x copy in step", () => {
-    put("app_en.arb", { "@@locale": "en", a: "old" });
-    put("app_en_us.arb", { "@@locale": "en_us", a: "old" });
+  test("next to a 1.x copy the template is not rewritten, only loses deleted keys", () => {
+    const template = { "@@locale": "en", a: "unpushed edit", gone: "Bye" };
+    put("app_en.arb", template);
+    put("app_en_us.arb", { "@@locale": "en_us", a: "old", gone: "Bye" });
 
-    write([word("a", { en_us: "new" })], ["en_us"]);
+    write([word("a", { en_us: "new" }), word("b", { en_us: "B" })], ["en_us"], "en_us");
 
-    expect(get("app_en.arb").a).toBe("new");
-    expect(get("app_en_us.arb").a).toBe("new");
+    expect(get("app_en.arb")).toEqual(template);
+    expect(get("app_en_us.arb")).toMatchObject({ a: "new", b: "B" });
+
+    write([word("a", { en_us: "new" })], ["en_us"], "en_us", [word("gone", { en_us: "Bye" })]);
+
+    expect(get("app_en.arb")).toEqual({ "@@locale": "en", a: "unpushed edit" });
+  });
+
+  // A dashboard fix pulled by 1.x only reaches its copy: the template is stale
+  test.each([
+    ["app_en_us.arb", true],
+    ["app_en_us.arb", false],
+    ["app_en_US.arb", true],
+    ["app_en_US.arb", false],
+  ])("following the notice never sends a stale template over %s (push state: %p)", (copy, withState) => {
+    const server = [word("hello", { en_us: "Hi" })];
+    put("app_en.arb", { "@@locale": "en", hello: "Hello", added: "New" });
+    put(copy, { "@@locale": "en_us", hello: "Hi" });
+    if (withState) writePushState(buildNextState(server, {}), dir);
+    expect(arbNotices(dir, "en_us")[0]).toContain(`delete ${copy}, then run \`i1n pull\``);
+
+    // 1. `i1n push` sends what it reads
+    const read = arbParser.read(dir, "en_us").wordings;
+    expect(Object.fromEntries(read.map((w) => [w.key, w.value_json]))).toEqual({
+      hello: { en_us: "Hi" },
+      added: { en_us: "New" },
+    });
+    // 2. delete the copy
+    fs.rmSync(path.join(dir, copy));
+    // 3. `i1n pull`
+    write([...server, word("added", { en_us: "New" })], ["en_us"], "en_us");
+
+    expect(files()).toEqual(["app_en.arb"]);
+    expect(get("app_en.arb")).toMatchObject({ hello: "Hi", added: "New" });
+    expect(arbNotices(dir, "en_us")).toEqual([]);
   });
 
   test.each([
-    ["app_en.arb", "app_en_us.arb"],
-    ["app_en_us.arb", "app_en.arb"],
-  ])("reads the edit made in %s, not the stale value in %s", (edited, stale) => {
+    ["app_en.arb", "app_en_US.arb"],
+    ["app_en_US.arb", "app_en.arb"],
+  ])("without a 1.x copy, reads the edit made in %s, not the value in %s", (edited, stale) => {
     put(edited, { a: "edited" });
     put(stale, { a: "synced" });
     writePushState(buildNextState([word("a", { en_us: "synced" })], {}), dir);

@@ -105,7 +105,7 @@ export const pullCommand = new Command("pull")
 
     const notices =
       config.format === "arb"
-        ? arbNotices(config.localesDir)
+        ? arbNotices(config.localesDir, config.sourceLocale)
         : nativeNotices(config.format, config.localesDir);
     for (const notice of notices) {
       p.log.warn(notice);

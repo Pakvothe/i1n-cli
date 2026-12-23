@@ -256,7 +256,7 @@ The MCP `i1n_push` tool runs the same diff but defaults to **abort on conflict**
 | **Apple Strings** | iOS / macOS                  | `Localizable.strings` |
 | **TypeScript**    | Type-safe JSON               | `locales/en.ts`       |
 
-**ARB file names:** `i1n pull` updates the files you already have. New ones are named as `flutter gen-l10n` expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of the same language. A file keeps its variant when you add another one.
+**ARB file names:** `i1n pull` updates the files you already have. New ones are named as `flutter gen-l10n` expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of the same language. A file keeps its variant when you add another one. If a file added by i1n 1.x (`app_en_us.arb`) sits next to `app_en.arb`, the 1.x file wins until you delete it.
 
 **Android plurals and arrays:** each `<plurals>` item is synced as its own key (`msgs_one`, `msgs_other`) and written back as `<plurals>`, as long as one of your local `strings.xml` files declares it. Arrays (`<string-array>`, `<integer-array>`, `<array>`) are not synced or translated: `i1n pull` leaves them as they are in each file.
 

@@ -10,6 +10,10 @@ import { safePathSegment } from "./utils.js";
  * `@@locale`, and an `app_es.arb` for every language that has a regional file.
  * i1n up to 1.7.1 wrote `app_es_ar.arb`, which it rejects. Projects that already
  * have files keep their names: existing files are updated in place.
+ *
+ * A project that pulled with 1.x can hold `app_en_us.arb` next to a hand-written
+ * `app_en.arb`. 1.x only kept its own copy up to date, so that copy still wins
+ * and the other file's values are left alone until the user removes the copy.
  */
 
 /** Says which i1n code a file without a region holds. gen-l10n ignores `@@x-` keys. */
@@ -34,9 +38,9 @@ export const arbParser: I1nParser = {
     const descriptions = new Map<string, string>();
 
     for (const group of groupByLanguage(files)) {
-      // Two files can hold one language (`app_en.arb` and the `app_en_us.arb`
-      // that 1.x added). The first one wins, unless only another one was edited
-      // since the last sync.
+      // Two files can hold one language. A 1.x copy wins: the other file may be
+      // stale without anyone having edited it. Between other files the first
+      // one wins, unless only another one was edited since the last sync.
       const primary = group[0];
       const locale =
         group.length > 1 && isSourceCode(primary.code, sourceLocale) ? sourceLocale : primary.code;
@@ -49,7 +53,9 @@ export const arbParser: I1nParser = {
           .filter((v): v is string => typeof v === "string");
         if (values.length === 0) continue;
 
-        const baseline = synced[`l10n:${key}`]?.values[fullCode(primary.code)];
+        const baseline = isLegacyCopy(primary)
+          ? undefined
+          : synced[`l10n:${key}`]?.values[fullCode(primary.code)];
         const value =
           (baseline === undefined ? undefined : values.find((v) => v !== baseline)) ?? values[0];
 
@@ -137,13 +143,15 @@ export const arbParser: I1nParser = {
         const arb = { ...file.content };
         // A second file with a region is an override: only its own keys change
         const updateOnly = index > 0 && !isOldName(file.name);
+        // Next to a 1.x copy it gets no values at all, only server deletions
+        const shadowed = index > 0 && isLegacyCopy(targets[0]) && !isLegacyCopy(file);
 
-        if (isBare(file) && !oldNames) {
+        if (isBare(file) && !oldNames && !shadowed) {
           if (wanted !== fullCode(language)) arb[CODE_KEY] = wanted;
           else delete arb[CODE_KEY];
         }
 
-        for (const wording of sorted) {
+        for (const wording of shadowed ? [] : sorted) {
           const value = wording.value_json[lang.code];
           if (value === undefined || (updateOnly && !(wording.key in arb))) continue;
           arb[wording.key] = value;
@@ -172,15 +180,34 @@ export const arbParser: I1nParser = {
 };
 
 /** Files `flutter gen-l10n` rejects, to tell the user about after a pull. */
-export function arbNotices(localesDir: string): string[] {
+export function arbNotices(localesDir: string, sourceLocale = "en"): string[] {
   const fullDir = path.resolve(localesDir);
   if (!fs.existsSync(fullDir)) return [];
   const old = fs.readdirSync(fullDir).filter((f) => f.endsWith(".arb") && isOldName(f)).sort();
-  if (old.length === 0) return [];
-  return [
-    `flutter gen-l10n can't build ${old.join(", ")} (it expects app_es.arb or app_es_AR.arb). ` +
-      "If nothing else reads them: run `i1n push`, delete them, then run `i1n pull`.",
-  ];
+  const rejected =
+    old.length === 0
+      ? []
+      : [
+          `flutter gen-l10n can't build ${old.join(", ")} (it expects app_es.arb or app_es_AR.arb). ` +
+            "If nothing else reads them: run `i1n push`, delete them, then run `i1n pull`.",
+        ];
+  // First: it says what to do before following the other one
+  return [...arbShadowNotices(localesDir, sourceLocale), ...rejected];
+}
+
+/** Files whose values are ignored because a 1.x copy holds the same language. */
+export function arbShadowNotices(localesDir: string, sourceLocale: string): string[] {
+  const { files } = loadFiles(path.resolve(localesDir), sourceLocale);
+  return groupByLanguage(files).flatMap(([copy, ...others]) => {
+    const ignored = others.filter((f) => !isLegacyCopy(f)).map((f) => f.name);
+    if (!isLegacyCopy(copy) || ignored.length === 0) return [];
+    const names = ignored.join(", ");
+    return [
+      `${copy.name} and ${names} hold the same language. As in 1.x, ${copy.name} wins and ` +
+        `${names} is not updated. To switch: copy any edit you made in ${names} into ${copy.name}, ` +
+        `run \`i1n push\`, delete ${copy.name}, then run \`i1n pull\`.`,
+    ];
+  });
 }
 
 function loadFiles(
@@ -233,7 +260,7 @@ function loadFiles(
 /** Files of each language, the one to trust first. */
 function groupByLanguage(files: ArbFile[]): ArbFile[][] {
   const rank = (f: ArbFile) => {
-    if (isOldName(f.name)) return 3;
+    if (isLegacyCopy(f)) return -1;
     if (tagOf(f.name) === null) return 2;
     return isBare(f) ? 0 : 1;
   };
@@ -270,6 +297,14 @@ function tagOf(filename: string): string | null {
 
 function isOldName(filename: string): boolean {
   return /^[a-z]{2,3}_[a-z]{2}$/.test(tagOf(filename) ?? "");
+}
+
+/**
+ * Written by 1.x. The `@@locale` check covers macOS and Windows, where writing
+ * `app_en_us.arb` fills an existing `app_en_US.arb`.
+ */
+function isLegacyCopy(file: ArbFile): boolean {
+  return isOldName(file.name) || /^[a-z]{2,3}_[a-z]{2}$/.test(String(file.content["@@locale"]));
 }
 
 function isBare(file: ArbFile): boolean {

@@ -13,7 +13,9 @@ Only `arb` projects are affected. The keys stored on the server don't change.
 - New files are named as Flutter expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of a language. Earlier versions wrote `app_es_ar.arb`, which `gen-l10n` rejects. `app_es.arb` holds your source locale's variant, else the only variant, else the default one (`es_es`). An `app_es.arb` that already holds another variant keeps it, and the new one gets its own file, such as `app_es_ES.arb`.
 - Existing files keep their names and are updated in place, so placeholders and other metadata in your `app_en.arb` stay. A project with only 1.x names keeps that convention.
 - `pull` no longer drops keys you haven't pushed yet from ARB files. It removes a key only when it was deleted on the server.
-- If you have `app_en.arb` and also files such as `app_en_us.arb`, `pull` lists them. If nothing else reads them: run `i1n push`, delete them, then run `i1n pull`.
+- `pull` now writes server values into your existing Flutter-named files, including `app_en.arb`. Earlier versions wrote a separate `app_en_us.arb`. As with any pull, push your edits first.
+- If you have both `app_en.arb` and a file that 1.x added, such as `app_en_us.arb`, the 1.x file still wins for that language: `push` reads it first, and `pull` doesn't write values into `app_en.arb` (it only removes keys deleted on the server). `push` and `pull` tell you how to switch: copy any edit you made in `app_en.arb` into the 1.x file, run `i1n push`, delete it, then run `i1n pull`.
+- `pull` lists the files `gen-l10n` rejects. If nothing else reads them: run `i1n push`, delete them, then run `i1n pull`.
 
 ## 1.7.1
 

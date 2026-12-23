@@ -27,6 +27,7 @@ import {
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
 import { executePull } from "./pull.js";
+import { arbShadowNotices } from "../../parsers/arb.js";
 import type {
   EstimateTranslateResponse,
   ProjectLimitsResponse,
@@ -283,6 +284,12 @@ export const pushCommand = new Command("push")
       spinner.stop("Issues found while reading files");
       for (const w of warnings) {
         p.log.warn(`${path.relative(process.cwd(), w.file)}: ${w.message}`);
+      }
+    }
+
+    if (config.format === "arb") {
+      for (const notice of arbShadowNotices(config.localesDir, config.sourceLocale)) {
+        p.log.warn(notice);
       }
     }
 
