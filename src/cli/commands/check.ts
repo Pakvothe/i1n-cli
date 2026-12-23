@@ -3,7 +3,8 @@ import * as p from "@clack/prompts";
 import fs from "node:fs";
 import path from "node:path";
 
-import { readProjectConfig } from "../../shared/config.js";
+import { resolveCheckSettings } from "../../shared/check-settings.js";
+import type { CheckFlags } from "../../shared/check-settings.js";
 import { getParser } from "../../parsers/index.js";
 import { runCheck } from "../../shared/check.js";
 import type { CheckIssue, CheckReport } from "../../shared/check.js";
@@ -67,18 +68,28 @@ export const checkCommand = new Command("check")
   .description(
     "Validate local translation files: missing keys, broken placeholders, coverage. Offline — safe for CI.",
   )
+  .option("--locales-dir <dir>", "Locale files directory, instead of i1n.config.json")
+  .option("--format <format>", "Locale file format, instead of i1n.config.json (nested-json, flat-json, arb, ...)")
+  .option("--source <code>", "Source language as your files name it, instead of i1n.config.json")
   .option(
     "--min-coverage <percent>",
     "Fail when overall translation coverage is below this percentage",
     parseFloat,
   )
   .option("--json", "Output the full report as JSON (for CI tooling)")
-  .action(async (options: { minCoverage?: number; json?: boolean }) => {
-    const config = readProjectConfig();
-    if (!config) {
-      console.error("No i1n.config.json found. Run `i1n init` first.");
+  .action(async (options: CheckFlags & { minCoverage?: number; json?: boolean }) => {
+    const resolved = resolveCheckSettings(options);
+    if ("error" in resolved) {
+      console.error(resolved.error);
       process.exit(2);
     }
+    if ("missingFlags" in resolved) {
+      console.error(
+        `No i1n.config.json here (\`i1n init\` gitignores it, so a CI checkout doesn't have it). Pass ${resolved.missingFlags.join(", ")}, for example:\n  i1n check --locales-dir locales --format nested-json --source en\nOr run \`i1n init\` to create the config.`,
+      );
+      process.exit(2);
+    }
+    const { settings } = resolved;
 
     if (
       options.minCoverage !== undefined &&
@@ -90,24 +101,36 @@ export const checkCommand = new Command("check")
       process.exit(2);
     }
 
-    const localesPath = path.resolve(process.cwd(), config.localesDir);
+    const localesPath = path.resolve(process.cwd(), settings.localesDir);
     if (!fs.existsSync(localesPath)) {
-      console.error(`Directory not found: ${config.localesDir}`);
+      console.error(`Directory not found: ${settings.localesDir}`);
       process.exit(2);
     }
 
-    const parser = getParser(config.format);
-    const { wordings, warnings } = parser.read(config.localesDir, config.sourceLocale);
+    const parser = getParser(settings.format);
+    const { wordings, warnings } = parser.read(settings.localesDir, settings.sourceLocale);
 
     // Zero keys means the parser found nothing — almost always a format/dir
     // mismatch in config. A green "0 keys" exit would be a false pass in CI.
     if (wordings.length === 0) {
       console.error(
-        `No translation keys found in ${config.localesDir} with format "${config.format}". Check the format and localesDir settings in i1n.config.json.`,
+        `No translation keys found in ${settings.localesDir} with format "${settings.format}". Check ${
+          options.localesDir || options.format
+            ? "--locales-dir and --format"
+            : "the format and localesDir settings in i1n.config.json"
+        }.`,
       );
       process.exit(2);
     }
-    const report = runCheck(config, wordings, warnings, {
+    // A mistyped --source would compare against nothing and pass with warnings only.
+    if (options.source && !wordings.some(w => options.source! in w.value_json)) {
+      const found = [...new Set(wordings.flatMap(w => Object.keys(w.value_json)))].sort();
+      console.error(
+        sanitize(`No "${options.source}" (--source) translations found. Languages found: ${found.join(", ")}.`),
+      );
+      process.exit(2);
+    }
+    const report = runCheck(settings, wordings, warnings, {
       minCoverage: options.minCoverage,
     });
 
