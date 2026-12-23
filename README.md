@@ -176,6 +176,23 @@ claude mcp add i1n -- npx i1n mcp
 
 ---
 
+## 🤝 Agent skill
+
+A skill for coding agents: it checks translation files (no account) and internationalizes a component, asking before anything is uploaded or spends credits.
+
+```bash
+npx skills add Pakvothe/i1n-cli
+```
+
+As a Claude Code plugin:
+
+```
+/plugin marketplace add Pakvothe/i1n-cli
+/plugin install i1n@i1n
+```
+
+---
+
 ## 👥 Team workflow
 
 i1n is designed for teams where multiple people edit translations in parallel — devs in different branches, copywriters in the dashboard, AI agents via MCP. `i1n push` is safe to run without worrying that your local working tree might pulverize someone else's edits.

@@ -1,0 +1,10 @@
+{
+  "name": "i1n",
+  "version": "1.0.0",
+  "description": "Check translation files for missing keys and broken placeholders, and internationalize UI components, with the i1n CLI.",
+  "author": { "name": "i1n", "url": "https://i1n.ai" },
+  "homepage": "https://i1n.ai",
+  "repository": "https://github.com/Pakvothe/i1n-cli",
+  "license": "MIT",
+  "keywords": ["i18n", "localization", "translation", "l10n"]
+}
