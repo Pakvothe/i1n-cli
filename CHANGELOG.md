@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `i1n init`: choosing "I don't have an API key" now shows the sign-up link and the steps to get one, and lets you paste the key right there. Before, it ended and you had to run `init` again. With a key or an existing config, nothing changes.
+- README: links to i1n.ai and sign-up carry `utm_source=github_npm`, and the Enterprise row matches the pricing page.
 - `i1n check` runs in CI without `i1n.config.json`: pass `--locales-dir`, `--format` and `--source`. Before, it failed on a clean checkout, because `i1n init` gitignores that file.
 - `check` no longer needs `apiKey` or `projectId`, except with `--terminology`.
 - When `i1n.config.json` is invalid, `check` names the field instead of saying the file doesn't exist. It never prints the file's values.

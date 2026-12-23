@@ -6,9 +6,9 @@
 
 ![demo](./demo.gif)
 
-This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://i1n.ai). Translation files stay in your repo. Your AI agent extracts strings, pushes them, translates them with your terminology rules and pulls typed keys back. Product, ops and content people edit the copy in the dashboard instead of sending you tickets; the next `i1n pull` brings their changes into the repo.
+This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://i1n.ai/?utm_source=github_npm&utm_medium=readme). Translation files stay in your repo. Your AI agent extracts strings, pushes them, translates them with your terminology rules and pulls typed keys back. Product, ops and content people edit the copy in the dashboard instead of sending you tickets; the next `i1n pull` brings their changes into the repo.
 
-**Free plan** · No credit card · [i1n.ai](https://i1n.ai) · [Docs](https://i1n.ai/en/docs/)
+**Free plan** · No credit card · [Sign up](https://dashboard.i1n.ai/login?utm_source=github_npm&utm_medium=readme) · [i1n.ai](https://i1n.ai/?utm_source=github_npm&utm_medium=readme) · [Docs](https://i1n.ai/en/docs/?utm_source=github_npm&utm_medium=readme)
 
 ---
 
@@ -504,12 +504,12 @@ t(dynamicKey);
 | **Starter** | $0 | 200 | 2 | 2,000 |
 | **Pro** | $29/mo | 2,000 | 3 | 10,000 |
 | **Business** | $99/mo | 8,000 | 6 | 30,000 |
-| **Enterprise** | From $399/mo | Custom (25k+) | Unlimited | Custom |
+| **Enterprise** | From $399/mo | Custom | 182 (all) | Custom |
 
 CLI, SDK, and MCP server are free on every plan. No credit card required for Starter.
 Priced per organization, not per processed word. Unlimited viewers on every plan.
 
-Pro lifetime from $199, [only for the first 200 users](https://i1n.ai/en/pricing/).
+Pro lifetime from $199, [only for the first 200 users](https://i1n.ai/en/pricing/?utm_source=github_npm&utm_medium=readme).
 
 ---
 
