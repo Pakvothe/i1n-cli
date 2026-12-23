@@ -130,6 +130,7 @@ It reads existing flags, so know what it doesn't see:
 - Saving or changing a rule doesn't re-check texts that are already saved. A text is checked when it's pushed, translated or edited.
 - Rules with a "when" condition count only after the term has been judged as a violation.
 - It reports what's saved in i1n, not edits in your local files that you haven't pushed.
+- A flagged text stops counting once the term is gone from it, or the rule is removed.
 
 ### 🧠 `i1n setup-ai`
 
