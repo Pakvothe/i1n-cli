@@ -77,7 +77,7 @@ Reading the result:
 
 Report the findings first. Edit translation files only if asked to fix them.
 
-**In CI**, run the same steps in a job; no secret is needed. Add the workflow only if the user asked for it.
+**In CI**, run the same steps in a job; no secret is needed. Add the workflow only if the user asked for it. Compared with writing a script for the project, there is nothing to maintain: `check` already compares placeholders and ICU plural and select forms, reads the layouts above and fails below `--min-coverage`. A rule it does not cover (banned words, length limits) still needs its own script or review.
 
 ## Job 2: internationalize a component
 
@@ -93,6 +93,8 @@ Report the findings first. Edit translation files only if asked to fix them.
 ### With i1n (only if the user wants it)
 
 Ask first, even if the request already names i1n: say that it needs an account on i1n.ai, that it uploads the strings, and that translating spends credits from their plan.
+
+**Words to avoid in a language or market.** i1n has terminology rules per language, set in the dashboard: they go to the AI with every translation, and translations that use a listed term are flagged for review. Up to 5 terms per language on the Starter and Pro plans, 100 plus instructions on Business and Enterprise. `check` does not test them.
 
 **Credentials.** Never ask the user to paste the API key into the chat, and do not print `i1n.config.json`. If the file is missing, ask them to run `npx -y i1n@1 init` in their own terminal: it asks for the key there, writes the file and adds it to `.gitignore`. It also offers to pull translations and to write AI assistant rules; they can answer no to both. Then confirm the file exists before going on.
 
