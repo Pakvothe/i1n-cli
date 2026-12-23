@@ -21,6 +21,23 @@ import type {
 
 const API_KEY_REGEX = /^i1n_[a-f0-9]{32}$/;
 
+const SIGNUP_URL =
+  "https://dashboard.i1n.ai/login?utm_source=cli&utm_medium=init";
+
+// Steps match the dashboard: sign-in, setup wizard, Developer tab.
+const NO_KEY_HELP = [
+  "New to i1n? The Starter plan is free, no credit card.",
+  "",
+  "  1. Open this link and sign in with Google or GitHub:",
+  `     ${SIGNUP_URL}`,
+  "  2. Name your organization and your first project.",
+  "  3. Pick your languages, open the Developer tab and copy the API key.",
+  "     It is shown only once.",
+  "",
+  "Joining a team? Ask your admin for the API key. Don't regenerate it:",
+  "that stops the old key from working.",
+].join("\n");
+
 const FORMAT_LABELS: Record<Format, string> = {
   "nested-json": "Nested JSON — locales/{lang}/{ns}.json",
   "flat-json": "Flat JSON — locales/{lang}/{ns}.json (dot-notation keys)",
@@ -63,23 +80,25 @@ export const initCommand = new Command("init")
         return;
       }
 
-      if (option === "none") {
-        p.note(
-          "  • If you were invited to an organization: Ask your admin for the API key.\n" +
-            "  • If you want to start a new project: Go to https://i1n.ai, create an organization, and copy the key from the dashboard.",
-          "How to get your API key",
-        );
-        p.outro("Come back once you have your key!");
-        return;
+      const hasNoKey = option === "none";
+      if (hasNoKey) {
+        p.note(NO_KEY_HELP, "How to get your API key");
       }
 
       const input = await p.text({
-        message: "Paste your API key (from your i1n dashboard)",
+        message: hasNoKey
+          ? "Paste your API key here, or press Enter to finish for now"
+          : "Paste your API key (from your i1n dashboard)",
         placeholder: "i1n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       });
 
       if (p.isCancel(input)) {
         p.cancel("Cancelled.");
+        return;
+      }
+
+      if (hasNoKey && !input) {
+        p.outro("Run `i1n init` again once you have your key.");
         return;
       }
 

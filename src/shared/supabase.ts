@@ -102,6 +102,16 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
+/** The `error` field of the function's response body, when it has one. */
+async function serverReason(error: unknown): Promise<string> {
+  try {
+    const body = await (error as { context?: Response }).context?.json();
+    return typeof body?.error === "string" ? body.error : "";
+  } catch {
+    return "";
+  }
+}
+
 export async function callCliSync<T extends Action>(
   action: T,
   params: Record<string, unknown>,
@@ -144,7 +154,9 @@ export async function callCliSync<T extends Action>(
   );
 
   if (error) {
-    throw new Error(error.message ?? `Request failed: ${action}`);
+    const reason = _isMCP ? await serverReason(error) : "";
+    const message = error.message ?? `Request failed: ${action}`;
+    throw new Error(reason ? `${message}: ${reason}` : message);
   }
 
   return data as ActionResponseMap[T];

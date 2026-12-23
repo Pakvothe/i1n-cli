@@ -98,27 +98,27 @@ function getMcpInstallInstructions(tool?: AITool): string {
     case "claude":
       return (
         "To install the i1n MCP server, run:\n" +
-        "```\nclaude mcp add i1n -- npx i1n mcp\n```"
+        "```\nclaude mcp add i1n -- npx -y i1n mcp\n```"
       );
     case "cursor":
       return (
         "To install the i1n MCP server, add to `.cursor/mcp.json`:\n" +
         "```json\n" +
-        `{ "mcpServers": { "i1n": { "command": "npx", "args": ["i1n", "mcp"] } } }\n` +
+        `{ "mcpServers": { "i1n": { "command": "npx", "args": ["-y", "i1n", "mcp"] } } }\n` +
         "```"
       );
     case "windsurf":
       return (
         "To install the i1n MCP server, add to your MCP config:\n" +
         "```json\n" +
-        `{ "mcpServers": { "i1n": { "command": "npx", "args": ["i1n", "mcp"] } } }\n` +
+        `{ "mcpServers": { "i1n": { "command": "npx", "args": ["-y", "i1n", "mcp"] } } }\n` +
         "```"
       );
     default:
       return (
         "To install the i1n MCP server (if your editor supports MCP):\n" +
         "```json\n" +
-        `{ "mcpServers": { "i1n": { "command": "npx", "args": ["i1n", "mcp"] } } }\n` +
+        `{ "mcpServers": { "i1n": { "command": "npx", "args": ["-y", "i1n", "mcp"] } } }\n` +
         "```"
       );
   }
@@ -175,7 +175,7 @@ export function generateI1nInstructions(config: I1nProjectConfig, tone?: ToneSet
     "- `i1n_search` — Search existing translation keys before creating new ones to avoid duplicates",
     "- `i1n_add_language` — Add new languages to the project",
     "- `i1n_status` — Check project status, plan, credits, and active languages",
-    "- `i1n_setup_bridge` — Detect an existing i18n library (i18next, vue-i18n, next-intl, etc.) and wire up i1n bridge mode end-to-end. Use this when the user asks to *configure / set up the bridge* in their app, or to *install i1n on top of an existing i18n library*. Pass `write: true` to create the bridge helper file. If `i1n.config.json` doesn't exist yet, you can also pass `apiKey` (format `i1n_<32 hex>`, ask the user once) and optionally `projectId` — the tool will run init non-interactively (validate + write config) before wiring the bridge. If the tool returns status `needs_api_key`, ask the user for it; if it returns `multiple_projects`, present the list and re-call with the chosen `projectId`.",
+    "- `i1n_setup_bridge` — Detect an existing i18n library (i18next, vue-i18n, next-intl, etc.) and wire up i1n bridge mode end-to-end. Use this when the user asks to *configure / set up the bridge* in their app, or to *install i1n on top of an existing i18n library*. Pass `write: true` to create the bridge helper file. If `i1n.config.json` doesn't exist yet, you can also pass `apiKey` (format `i1n_<32 hex>`; better that they run `npx -y i1n init` in a terminal, which keeps the key out of the chat) and optionally `projectId` — the tool will run init non-interactively (validate + write config) before wiring the bridge. If the tool returns status `needs_api_key`, pass its `nextSteps` to the user; if it returns `multiple_projects`, present the list and re-call with the chosen `projectId`.",
     "",
     "### Workflow: Internationalizing a Component",
     "When asked to internationalize a file:",
