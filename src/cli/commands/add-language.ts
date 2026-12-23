@@ -6,6 +6,7 @@ import {
   CLI_RETRY_HINT,
   failedTranslationsWarning,
 } from "../../shared/translation-failures.js";
+import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { executePull } from "./pull.js";
 import type { ProjectLimitsResponse } from "../../shared/types.js";
 
@@ -276,7 +277,6 @@ export const addLanguageCommand = new Command("add-language")
         const aiSpinner = p.spinner();
         aiSpinner.start(`Translating ${result.queued} items with AI...`);
 
-        const MAX_WAIT_MS = 3 * 60 * 1000;
         const MAX_CONSECUTIVE_ERRORS = 10;
         const pollStartTime = Date.now();
         let lastMessage = "";
@@ -284,10 +284,10 @@ export const addLanguageCommand = new Command("add-language")
         let lastCompleted = 0;
         let consecutiveErrors = 0;
         let translationDone = false;
-        let failed = 0;
+        const wait = new TranslationWait(isInteractiveTerminal());
 
         while (true) {
-          if (Date.now() - pollStartTime > MAX_WAIT_MS || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          if (wait.expired() || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
             break;
           }
 
@@ -300,7 +300,7 @@ export const addLanguageCommand = new Command("add-language")
               config.apiKey,
             );
             consecutiveErrors = 0;
-            failed = progress.failed ?? 0;
+            wait.update(progress);
 
             if (progress.status === "done") {
               translationDone = true;
@@ -344,7 +344,7 @@ export const addLanguageCommand = new Command("add-language")
 
         if (translationDone) {
           aiSpinner.stop(
-            failed
+            wait.failed
               ? "Translation finished with errors"
               : `Translation complete (${result.queued} items)`,
           );
@@ -353,8 +353,10 @@ export const addLanguageCommand = new Command("add-language")
           p.log.info("Run `i1n pull` in a few minutes to fetch completed translations.");
         }
 
-        if (failed) {
-          p.log.warn(failedTranslationsWarning(failed, result.queued, CLI_RETRY_HINT));
+        if (wait.failed) {
+          p.log.warn(
+            failedTranslationsWarning(wait.failed, result.queued, CLI_RETRY_HINT, wait.failureReasons),
+          );
         }
       }
 

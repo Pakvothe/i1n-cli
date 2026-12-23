@@ -151,6 +151,13 @@ export interface TranslationProgressResponse {
   status: "processing" | "done";
   /** Only sent by newer servers, when `since` was given. */
   failed?: number;
+  /** `failed` grouped by cause. Only sent by newer servers, when something failed. */
+  failure_reasons?: FailureReason[];
+}
+
+export interface FailureReason {
+  reason: string;
+  count: number;
 }
 
 export interface ValidateResponse {
