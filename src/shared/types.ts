@@ -122,6 +122,8 @@ export interface PullResponse {
   wordings: Wording[];
   languages: Language[];
   namespaces: { name: string; description?: string }[];
+  /** Only when asked with `include_terminology_flags`. Missing on older servers. */
+  terminology_flags?: { namespace: string; key: string; lang: string; terms: string[] }[];
 }
 
 export interface TranslateResponse {
