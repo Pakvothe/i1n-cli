@@ -113,13 +113,24 @@ i1n pull
 - Understands ICU `plural`, `selectordinal` and `select`: each language can use its own plural categories, while arguments, select keys, `=N` values, `#` and the variables inside each branch must survive translation.
 - `--min-coverage 95` fails the build when translation coverage drops below your threshold.
 - `--json` for tooling. Exit codes: `0` clean, `1` errors found, `2` config problem.
-- 100% offline — no API calls, no secrets needed in CI.
+- Offline by default — no API calls, no secrets needed in CI.
 
 ```yaml
 # .github/workflows/ci.yml
 - name: Validate translations
   run: npx i1n check --min-coverage 95
 ```
+
+#### Fail on terminology violations
+
+`i1n check --terminology` also asks i1n for the texts it has flagged for breaking a terminology rule, lists each key, language and term, and exits `1` if there are any. It needs network access and your project's `i1n.config.json`. If i1n can't be asked, it exits `2` instead of passing.
+
+It reads existing flags, so know what it doesn't see:
+
+- Saving or changing a rule doesn't re-check texts that are already saved. A text is checked when it's pushed, translated or edited.
+- Rules with a "when" condition count only after the term has been judged as a violation.
+- It reports what's saved in i1n, not edits in your local files that you haven't pushed.
+- A flagged text stops counting once the term is gone from it, or the rule is removed.
 
 ### 🧠 `i1n setup-ai`
 
