@@ -88,7 +88,7 @@ i1n pull
 **Flags:**
 
 - `--translate [langs]` — trigger AI translation after push (e.g. `--translate es,fr,ja`)
-- `--strategy <mode>` — how to handle real conflicts: `interactive` (default in TTY), `ours`, `theirs`, `abort`
+- `--strategy <mode>` — how to handle real conflicts: `interactive` (default in TTY), `ours`, `theirs`, `abort`, `fail`
 - `--force` — shorthand for `--strategy ours` (overwrite the server with your local values; destructive)
 
 ### ⬇️ `i1n pull`
@@ -239,7 +239,8 @@ For batch / CI / non-interactive environments, pass a strategy:
 ```bash
 i1n push --strategy theirs   # accept all server values, push nothing for conflicts
 i1n push --strategy ours     # local wins (alias: --force)
-i1n push --strategy abort    # exit on any conflict
+i1n push --strategy abort    # stop on any conflict (exit code 0)
+i1n push --strategy fail     # stop on any conflict and exit with code 1, so CI fails
 ```
 
 In non-TTY contexts (e.g. CI without a strategy flag), push aborts with a diff of the conflicts so you can resolve in code.
@@ -271,6 +272,8 @@ The MCP `i1n_push` tool runs the same diff but defaults to **abort on conflict**
 | **Android XML**   | Native Android               | `strings.xml`         |
 | **Apple Strings** | iOS / macOS                  | `Localizable.strings` |
 | **TypeScript**    | Type-safe JSON               | `locales/en.ts`       |
+
+**ARB file names:** `i1n pull` updates the files you already have. New ones are named as `flutter gen-l10n` expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of the same language. A file keeps its variant when you add another one. If a file added by i1n 1.x (`app_en_us.arb`) sits next to `app_en.arb`, the 1.x file wins until you delete it.
 
 **Android plurals and arrays:** each `<plurals>` item is synced as its own key (`msgs_one`, `msgs_other`) and written back as `<plurals>`, as long as one of your local `strings.xml` files declares it. Arrays (`<string-array>`, `<integer-array>`, `<array>`) are not synced or translated: `i1n pull` leaves them as they are in each file.
 

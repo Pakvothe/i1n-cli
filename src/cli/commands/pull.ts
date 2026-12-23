@@ -5,6 +5,7 @@ import * as p from "@clack/prompts";
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { getParser } from "../../parsers/index.js";
+import { arbNotices } from "../../parsers/arb.js";
 import { nativeNotices } from "../../parsers/native-locales.js";
 import { generateTypeDefinitions } from "../../shared/codegen.js";
 import {
@@ -43,8 +44,11 @@ export async function executePull(
   // Android and iOS projects don't use the SDK, so they get no type definitions
   const native = config.format === "android-xml" || config.format === "apple-strings";
 
-  // Their files are edited, not rewritten: say what was deleted on the server
-  const removed = native ? removedOnServer(readPushState(config.localesDir), wordings) : [];
+  // These files are edited, not rewritten: say what was deleted on the server
+  const removed =
+    native || config.format === "arb"
+      ? removedOnServer(readPushState(config.localesDir), wordings)
+      : [];
   parser.write(config.localesDir, wordings, langObjects, config.sourceLocale, removed);
 
   if (!native) {
@@ -99,7 +103,11 @@ export const pullCommand = new Command("pull")
       `${result.wordings} keys across ${result.languages} languages written`,
     );
 
-    for (const notice of nativeNotices(config.format, config.localesDir)) {
+    const notices =
+      config.format === "arb"
+        ? arbNotices(config.localesDir, config.sourceLocale)
+        : nativeNotices(config.format, config.localesDir);
+    for (const notice of notices) {
       p.log.warn(notice);
     }
 
