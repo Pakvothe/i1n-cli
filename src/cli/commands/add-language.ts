@@ -376,8 +376,9 @@ export const addLanguageCommand = new Command("add-language")
         p.log.success(
           "Translations synced. Verify in your code or the i1n dashboard.",
         );
-      } catch {
+      } catch (err) {
         pullSpinner.stop("Pull failed.");
+        p.log.warn(err instanceof Error ? err.message : "Could not pull translations.");
         p.log.info("Run `i1n pull` manually to get updated translations.");
       }
     } catch (err) {

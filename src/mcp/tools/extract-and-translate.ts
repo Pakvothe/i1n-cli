@@ -92,8 +92,10 @@ export async function handleExtractAndTranslate({
       messages.push(
         `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
       );
-    } catch {
-      messages.push("Warning: Auto-pull failed. Run `i1n pull` manually.");
+    } catch (err) {
+      messages.push(
+        `Warning: Auto-pull failed (${err instanceof Error ? err.message : "unknown error"}). Run \`i1n pull\` manually.`,
+      );
     }
 
     messages.push("");

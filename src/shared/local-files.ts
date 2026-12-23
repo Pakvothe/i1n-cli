@@ -66,6 +66,28 @@ function fileKey(format: Format, namespace: string, key: string): string {
 }
 
 /**
+ * Throws when a file that a pull would rewrite can't be fully read: whatever
+ * couldn't be read would be erased. Android and iOS files are edited in place,
+ * so what isn't understood stays in them.
+ */
+export function readRewritableTexts(
+  localesDir: string,
+  format: Format,
+  sourceLocale: string,
+): Wording[] {
+  const { wordings, warnings } = getParser(format).read(localesDir, sourceLocale);
+  const inPlace = format === "android-xml" || format === "apple-strings";
+  if (!inPlace && warnings.length > 0) {
+    const files = warnings.map((w) => `${w.file} (${w.message})`).join("; ");
+    throw new Error(
+      `Local files were not updated, because some couldn't be fully read and rewriting them would erase texts: ${files}. ` +
+        "`i1n pull` replaces them with the server's copy, so save what you haven't pushed first.",
+    );
+  }
+  return wordings;
+}
+
+/**
  * The pulled wordings plus the local texts that a pull would erase although the
  * server never got them: a plan limit held them back, or they haven't been
  * pushed yet. That is a value that was never synced, or a local edit over a
@@ -76,9 +98,8 @@ function fileKey(format: Format, namespace: string, key: string): string {
 export function withUnsyncedTexts(
   pulled: Wording[],
   languages: string[],
-  localesDir: string,
+  localWordings: Wording[],
   format: Format,
-  sourceLocale: string,
   state: PushStateV2,
 ): Wording[] {
   // Android and iOS files are edited in place: only edits can be overwritten
@@ -104,7 +125,7 @@ export function withUnsyncedTexts(
     }
   }
 
-  for (const local of getParser(format).read(localesDir, sourceLocale).wordings) {
+  for (const local of localWordings) {
     const id = fileKey(format, local.namespace, local.key);
     for (const [lang, value] of Object.entries(local.value_json)) {
       const remote = server.get(id);

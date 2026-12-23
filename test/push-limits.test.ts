@@ -314,6 +314,53 @@ for (const [format, file, content] of [
   });
 }
 
+/** An automatic pull would rewrite a file it couldn't read, erasing what was never pushed. */
+describe("an unreadable file and the automatic pull", () => {
+  const APOSTROPHE = `export default { "one": "Don't", "new": "New" } as const;\n`;
+  const state = () =>
+    fs.existsSync(path.join(dir, "locales", ".i1n-push-state.json")) ? read(".i1n-push-state.json") : "";
+
+  for (const [name, translate] of [
+    ["i1n_translate", mcpTranslate],
+    ["push --translate", () => cli("push", "--translate", "es_ar")],
+  ] as const) {
+    test(`${name} leaves a typescript file it can't parse, and says so`, async () => {
+      config("typescript");
+      write("en_us/default.ts", APOSTROPHE);
+      write("en_us/other.ts", 'export default { "a": "A" } as const;\n');
+      remote = [wording("default", "one", { en_us: "Don't" })];
+      const output = await translate();
+      expect(read("en_us/default.ts")).toBe(APOSTROPHE);
+      expect(output).toContain("Local files were not updated");
+      expect(output).toContain("default.ts");
+      expect(output).not.toContain("Pulled");
+    });
+  }
+
+  test("broken JSON stays as it is and the push state doesn't move", async () => {
+    config();
+    write("en_us/default.json", { one: "One" });
+    await mcpPush();
+    write("en_us/broken.json", '{ "kept": "Kept", ');
+    remote[0].value_json.en_us = "Changed online";
+    remote.push(wording("broken", "remote", { en_us: "Remote" }));
+    const before = state();
+    const output = await mcpTranslate();
+    expect(read("en_us/broken.json")).toBe('{ "kept": "Kept", ');
+    expect(json("en_us/default.json")).toEqual({ one: "One" });
+    expect(state()).toBe(before);
+    expect(output).toContain("broken.json");
+  });
+
+  test("a value that isn't a string survives in flat-json", async () => {
+    config();
+    write("en_us/default.json", { one: "One", list: ["a"] });
+    remote = [wording("default", "one", { en_us: "One" })];
+    await mcpTranslate();
+    expect(json("en_us/default.json")).toEqual({ one: "One", list: ["a"] });
+  });
+});
+
 test("MCP push doesn't rewrite files when one of them can't be read", async () => {
   config();
   write("en_us/default.json", { one: "One" });

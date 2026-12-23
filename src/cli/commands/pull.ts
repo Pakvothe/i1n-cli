@@ -6,7 +6,7 @@ import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { getParser } from "../../parsers/index.js";
 import { nativeNotices } from "../../parsers/native-locales.js";
-import { withUnsyncedTexts } from "../../shared/local-files.js";
+import { readRewritableTexts, withUnsyncedTexts } from "../../shared/local-files.js";
 import { generateTypeDefinitions } from "../../shared/codegen.js";
 import {
   buildNextState,
@@ -22,7 +22,8 @@ import type { I1nProjectConfig } from "../../shared/types.js";
  * Reused by both `i1n pull` command and auto-pull after translation in `i1n push`.
  *
  * `i1n pull` leaves the files as the server has them. Automatic pulls pass
- * `keepUnsynced`, so texts the server never received stay in the files.
+ * `keepUnsynced`, so texts the server never received stay in the files; they
+ * throw, leaving files and push state as they are, if a file can't be read.
  */
 export async function executePull(
   config: I1nProjectConfig,
@@ -54,9 +55,8 @@ export async function executePull(
     ? withUnsyncedTexts(
         wordings,
         langObjects.map((l: { code: string }) => l.code),
-        config.localesDir,
+        readRewritableTexts(config.localesDir, config.format, config.sourceLocale),
         config.format,
-        config.sourceLocale,
         readPushState(config.localesDir),
       )
     : wordings;
