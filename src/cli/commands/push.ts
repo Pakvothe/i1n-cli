@@ -12,6 +12,7 @@ import {
 } from "../../shared/translation-failures.js";
 import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { getParser } from "../../parsers/index.js";
+import { writeServerChanges } from "../../shared/local-files.js";
 import {
   buildNextState,
   diffThreeWay,
@@ -27,6 +28,7 @@ import {
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
 import { executePull } from "./pull.js";
+import { CLI_ADD_HINT, unknownTargetWarnings } from "../../shared/translate-targets.js";
 import type {
   EstimateTranslateResponse,
   ProjectLimitsResponse,
@@ -96,68 +98,6 @@ async function resolveConflictsInteractive(
   }
 
   return { localWins, serverWins };
-}
-
-/**
- * Write the server's value for the (key, lang) tuples in `serverOnly`
- * back to the local files, leaving everything else intact.
- *
- * We mutate the in-memory `localWordings` then ask the parser to write
- * only the (namespace, lang) files that actually changed. The parser's
- * write semantics overwrite each (lang, namespace).json file in full
- * with the keys present in `localWordings` for that namespace — but
- * since `localWordings` already represents what was on disk plus our
- * server overlay, the result preserves user-only keys and unchanged
- * langs.
- */
-function applyServerOnlyToLocalFiles(
-  serverOnly: ServerOnlyChange[],
-  localWordings: Wording[],
-  localesDir: string,
-  parser: ReturnType<typeof getParser>,
-  sourceLocale: string,
-): void {
-  if (serverOnly.length === 0) return;
-
-  // Index local for O(1) mutation
-  const localByNsKey = new Map<string, Wording>();
-  for (const w of localWordings) {
-    localByNsKey.set(`${w.namespace}:${w.key}`, w);
-  }
-
-  const affectedNs = new Set<string>();
-  const affectedLangs = new Set<string>();
-
-  for (const change of serverOnly) {
-    affectedNs.add(change.namespace);
-    affectedLangs.add(change.lang);
-
-    const k = `${change.namespace}:${change.key}`;
-    let w = localByNsKey.get(k);
-    if (!w) {
-      // Server has a key we don't have locally — add it to the local
-      // set so it gets written.
-      w = {
-        namespace: change.namespace,
-        key: change.key,
-        value_json: {},
-      };
-      localByNsKey.set(k, w);
-      localWordings.push(w);
-    }
-    w.value_json[change.lang] = change.value;
-  }
-
-  // Write only the (namespace, lang) tuples we actually touched.
-  const wordingsForWrite = localWordings.filter((w) =>
-    affectedNs.has(w.namespace),
-  );
-  const languagesForWrite = Array.from(affectedLangs).map((code) => ({
-    code,
-    name: code,
-  }));
-
-  parser.write(localesDir, wordingsForWrite, languagesForWrite, sourceLocale);
 }
 
 /**
@@ -367,7 +307,7 @@ export const pushCommand = new Command("push")
       // Only allow up to remaining_slots new languages. IMPORTANT: we do
       // NOT strip the exceeded langs from `wordings` — that array is the
       // in-memory mirror of the user's local files and is later used to
-      // rewrite them (applyServerOnlyToLocalFiles). Mutating it here
+      // rewrite them (writeServerChanges). Mutating it here
       // would silently delete local data. Instead, `exceededLangs` is
       // filtered out of the push payload after the diff.
       const allowed = new Set(
@@ -639,11 +579,11 @@ export const pushCommand = new Command("push")
         `Auto-pulling ${resolvedServerOnly.length} server-only change(s) to local files...`,
       );
       try {
-        applyServerOnlyToLocalFiles(
+        writeServerChanges(
           resolvedServerOnly,
           wordings,
           config.localesDir,
-          parser,
+          config.format,
           config.sourceLocale,
         );
         soSpinner.stop(
@@ -847,6 +787,13 @@ export const pushCommand = new Command("push")
       targetLangs = opts.translate.split(",").map((l: string) => l.trim());
     }
 
+    // Before estimating: with no valid code the estimate is 0 and reads "up to date"
+    if (targetLangs) {
+      for (const warning of unknownTargetWarnings(targetLangs, limits, CLI_ADD_HINT)) {
+        p.log.warn(warning);
+      }
+    }
+
     // Estimate translation cost
     const estimateSpinner = p.spinner();
     estimateSpinner.start("Checking translations...");
@@ -994,7 +941,7 @@ export const pushCommand = new Command("push")
     pullSpinner.start("Pulling updated translations...");
 
     try {
-      const pullResult = await executePull(config);
+      const pullResult = await executePull(config, { keepUnsynced: true });
       pullSpinner.stop(
         `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
       );

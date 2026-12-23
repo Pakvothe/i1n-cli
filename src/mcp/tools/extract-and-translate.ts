@@ -3,6 +3,7 @@ import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
 import { text, error } from "./helpers.js";
 import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
+import { fetchUnknownTargetWarnings, MCP_ADD_HINT } from "../../shared/translate-targets.js";
 import type { Wording } from "../../shared/types.js";
 
 export async function handleExtractAndTranslate({
@@ -62,6 +63,9 @@ export async function handleExtractAndTranslate({
       .split(",")
       .map((l) => l.trim())
       .filter(Boolean);
+    messages.push(
+      ...(await fetchUnknownTargetWarnings(targetLangs, config, MCP_ADD_HINT)),
+    );
   }
 
   // Estimate translation
@@ -84,12 +88,14 @@ export async function handleExtractAndTranslate({
   if (estimate.estimated_cost === 0) {
     messages.push("All translations are already up to date.");
     try {
-      const pullResult = await executePull(config);
+      const pullResult = await executePull(config, { keepUnsynced: true });
       messages.push(
         `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
       );
-    } catch {
-      messages.push("Warning: Auto-pull failed. Run `i1n pull` manually.");
+    } catch (err) {
+      messages.push(
+        `Warning: Auto-pull failed (${err instanceof Error ? err.message : "unknown error"}). Run \`i1n pull\` manually.`,
+      );
     }
 
     messages.push("");
@@ -148,7 +154,7 @@ export async function handleExtractAndTranslate({
 
   // Auto-pull
   try {
-    const pullResult = await executePull(config);
+    const pullResult = await executePull(config, { keepUnsynced: true });
     messages.push(
       `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
     );

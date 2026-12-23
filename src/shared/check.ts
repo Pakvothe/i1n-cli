@@ -7,7 +7,9 @@ export type CheckIssueType =
   | "missing_key"
   | "empty_value"
   | "placeholder_mismatch"
-  | "parse_warning";
+  | "parse_warning"
+  /** Only with `check --terminology`: flagged on the i1n server, not by runCheck. */
+  | "terminology";
 
 export interface CheckIssue {
   type: CheckIssueType;

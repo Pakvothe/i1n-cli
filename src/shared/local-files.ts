@@ -1,0 +1,154 @@
+/**
+ * Writes to the local locale files that must not remove the user's texts.
+ * Parsers rewrite whole files, so whatever isn't passed to `write` is gone.
+ */
+import { getParser } from "../parsers/index.js";
+import type { PushStateV2, ServerOnlyChange } from "./push-state.js";
+import type { Format, Wording } from "./types.js";
+
+/** yaml and arb keep every namespace of a language in one file. */
+const isOneFilePerLanguage = (format: Format): boolean =>
+  format === "yaml" || format === "arb";
+
+/**
+ * Writes the server's value of each (key, lang) in `serverOnly` to the local
+ * files. `localWordings` is what was read from them and gets the values added.
+ */
+export function writeServerChanges(
+  serverOnly: ServerOnlyChange[],
+  localWordings: Wording[],
+  localesDir: string,
+  format: Format,
+  sourceLocale: string,
+): void {
+  if (serverOnly.length === 0) return;
+
+  const localByNsKey = new Map<string, Wording>();
+  for (const w of localWordings) {
+    localByNsKey.set(`${w.namespace}:${w.key}`, w);
+  }
+
+  const affectedNs = new Set<string>();
+  const affectedLangs = new Set<string>();
+
+  for (const change of serverOnly) {
+    affectedNs.add(change.namespace);
+    affectedLangs.add(change.lang);
+
+    const k = `${change.namespace}:${change.key}`;
+    let w = localByNsKey.get(k);
+    if (!w) {
+      w = { namespace: change.namespace, key: change.key, value_json: {} };
+      localByNsKey.set(k, w);
+      localWordings.push(w);
+    }
+    w.value_json[change.lang] = change.value;
+  }
+
+  getParser(format).write(
+    localesDir,
+    isOneFilePerLanguage(format)
+      ? localWordings
+      : localWordings.filter((w) => affectedNs.has(w.namespace)),
+    Array.from(affectedLangs).map((code) => ({ code, name: code })),
+    sourceLocale,
+  );
+}
+
+/** How a key ends up in the files: two keys with the same id are one entry. */
+function fileKey(format: Format, namespace: string, key: string): string {
+  if (format === "arb") return key;
+  if (format === "yaml") return `${namespace}.${key}`;
+  if (format === "nested-json" && key.startsWith(`${namespace}.`)) {
+    key = key.slice(namespace.length + 1);
+  }
+  return `${namespace}:${key}`;
+}
+
+/**
+ * Throws when a file that a pull would rewrite can't be fully read: whatever
+ * couldn't be read would be erased. Android and iOS files are edited in place,
+ * so what isn't understood stays in them.
+ */
+export function readRewritableTexts(
+  localesDir: string,
+  format: Format,
+  sourceLocale: string,
+): Wording[] {
+  const { wordings, warnings } = getParser(format).read(localesDir, sourceLocale);
+  const inPlace = format === "android-xml" || format === "apple-strings";
+  if (!inPlace && warnings.length > 0) {
+    const files = warnings.map((w) => `${w.file} (${w.message})`).join("; ");
+    throw new Error(
+      `Local files were not updated, because some couldn't be fully read and rewriting them would erase texts: ${files}. ` +
+        "`i1n pull` replaces them with the server's copy, so save what you haven't pushed first.",
+    );
+  }
+  return wordings;
+}
+
+/**
+ * The pulled wordings plus the local texts that a pull would erase although the
+ * server never got them: a plan limit held them back, or they haven't been
+ * pushed yet. That is a value that was never synced, or a local edit over a
+ * value nobody changed on the server since. A synced value that is gone from
+ * the server was deleted there, and one that differs was changed there: both
+ * follow the server. `pulled` is not modified.
+ */
+export function withUnsyncedTexts(
+  pulled: Wording[],
+  languages: string[],
+  localWordings: Wording[],
+  format: Format,
+  state: PushStateV2,
+): Wording[] {
+  // Android and iOS files are edited in place: only edits can be overwritten
+  const inPlace = format === "android-xml" || format === "apple-strings";
+  const fileOf = (namespace: string, lang: string) =>
+    isOneFilePerLanguage(format) ? lang : `${lang}/${namespace}`;
+
+  const result = pulled.map((w) => ({ ...w, value_json: { ...w.value_json } }));
+  const server = new Map<string, Wording>();
+  // yaml and arb write every language, even one without a single text
+  const rewritten = new Set<string>(isOneFilePerLanguage(format) ? languages : []);
+  for (const w of result) {
+    server.set(fileKey(format, w.namespace, w.key), w);
+    for (const lang of Object.keys(w.value_json)) rewritten.add(fileOf(w.namespace, lang));
+  }
+
+  const synced = new Map<string, { value: string; refused: boolean }>();
+  for (const [nsKey, entry] of Object.entries(state.wordings)) {
+    const colon = nsKey.indexOf(":");
+    const id = fileKey(format, nsKey.slice(0, colon), nsKey.slice(colon + 1));
+    for (const [lang, value] of Object.entries(entry.values)) {
+      synced.set(`${lang} ${id}`, { value, refused: entry.unconfirmed?.includes(lang) ?? false });
+    }
+  }
+
+  for (const local of localWordings) {
+    const id = fileKey(format, local.namespace, local.key);
+    for (const [lang, value] of Object.entries(local.value_json)) {
+      const remote = server.get(id);
+      const current = remote?.value_json[lang];
+      const base = synced.get(`${lang} ${id}`);
+      if (current === undefined) {
+        if (inPlace || !rewritten.has(fileOf(local.namespace, lang))) continue;
+        if (base && !base.refused) continue;
+      } else {
+        if (current === value || !base) continue;
+        // A refused push left our own value in the state, not the server's
+        if (base.refused ? value !== base.value : current !== base.value) continue;
+      }
+
+      if (remote) {
+        remote.value_json[lang] = value;
+      } else {
+        const added = { ...local, value_json: { [lang]: value } };
+        server.set(id, added);
+        result.push(added);
+      }
+    }
+  }
+
+  return result;
+}

@@ -135,7 +135,7 @@ export async function handleAddLanguage({
 
     // Auto-pull
     try {
-      const pullResult = await executePull(config);
+      const pullResult = await executePull(config, { keepUnsynced: true });
       messages.push(
         `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
       );

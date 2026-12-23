@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: pushing over a plan limit could erase texts from your local files. The MCP `i1n_push` dropped the keys over the wording limit and then rewrote the files without them. The pull that runs on its own after `push --translate`, `add-language`, `i1n_translate` and `i1n_extract_and_translate` now keeps local texts and edits the server never received. If a local file can't be fully read, that automatic pull now writes nothing and names the file, instead of erasing what it couldn't read. Texts deleted in i1n are still removed, and `i1n pull` and `i1n_pull` work as before.
+- Fixed: with `yaml` and `arb`, a `push` that brought a change from the server could rewrite the file with only that namespace.
+- `i1n_push` no longer rewrites local files when one of them can't be read, as `i1n push` already did.
+- `i1n push --translate` and the MCP tools `i1n_translate` and `i1n_extract_and_translate` now warn about each requested language that won't be translated because the project doesn't have it (or it's over the plan's limit), and suggest the closest code. Before, it was skipped without a word. Valid codes and exit codes don't change.
+- `i1n init`: choosing "I don't have an API key" now shows the sign-up link and the steps to get one, and lets you paste the key right there. Before, it ended and you had to run `init` again. With a key or an existing config, nothing changes.
+- README: links to i1n.ai and sign-up carry `utm_source=github_npm`, and the Enterprise row matches the pricing page.
+- `i1n check` runs in CI without `i1n.config.json`: pass `--locales-dir`, `--format` and `--source`. Before, it failed on a clean checkout, because `i1n init` gitignores that file.
+- `check` no longer needs `apiKey` or `projectId`, except with `--terminology`.
+- When `i1n.config.json` is invalid, `check` names the field instead of saying the file doesn't exist. It never prints the file's values.
+- With a valid config, output and exit codes are unchanged.
+- `i1n check --terminology` fails when i1n has texts flagged for breaking a terminology rule, and lists key, language and term. It exits 2 if the server can't be asked. It needs your complete `i1n.config.json`, API key included: the three options above don't replace it. It only reads existing flags: saving a rule doesn't re-check saved texts. Off by default: without it, `check` stays offline and behaves as before.
+
 ## 1.7.1
 
 - `i1n push` no longer crashes without a terminal (CI, `</dev/null`) when translations are missing. It pushes, tells you to run `i1n push --translate`, and exits 0 without translating or spending credits. In a terminal it still asks.
