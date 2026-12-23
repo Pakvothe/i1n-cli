@@ -34,6 +34,8 @@ In production at [belo](https://belo.app), a LatAm fintech with 3.5M users, wher
 
 ## 📦 Install
 
+Requires Node.js 18 or later.
+
 ```bash
 # To use the CLI (global)
 npm install -g i1n

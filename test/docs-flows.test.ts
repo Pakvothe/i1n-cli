@@ -202,6 +202,22 @@ describe("one file per locale", () => {
     expect(jsonNestedParser.read(dir, "en").wordings).toEqual(wordings);
   });
 
+  test("a common object with no text left keeps its lists and nulls", () => {
+    const dir = tmp();
+    const file = path.join(dir, "en.json");
+    const write_en = [{ namespace: "common", key: "title", value_json: { en_us: "x" } }];
+    for (const common of [{ items: ["a"], deep: { list: ["b"], none: null } }, ["a"], null]) {
+      write(file, { title: "x", common });
+      writeSingleFiles(dir, write_en, [language("en_us")]);
+      expect(read(file)).toEqual({ title: "x", common });
+    }
+
+    // Text the server no longer has goes; the list beside it stays
+    write(file, { title: "x", common: { gone: "bye", items: ["a"] } });
+    writeSingleFiles(dir, write_en, [language("en_us")]);
+    expect(read(file)).toEqual({ title: "x", common: { items: ["a"] } });
+  });
+
   test("new files follow the naming of the existing ones", () => {
     const dir = tmp();
     write(path.join(dir, "en-US.json"), { a: "A" });

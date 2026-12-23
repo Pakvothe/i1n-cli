@@ -164,8 +164,14 @@ export function writeSingleFiles(
         continue;
       }
       for (const [key, value] of Object.entries(content)) {
-        const ours = isText(value) || key === ROOT_NAMESPACE;
-        if (ours && next[key] === undefined) delete content[key];
+        if (next[key] !== undefined) continue;
+        if (isText(value)) delete content[key];
+        else if (key === ROOT_NAMESPACE && isObject(value)) {
+          // Its text is ours to remove; the lists beside it aren't
+          const rest = keepUntranslated(value, {});
+          if (Object.keys(rest).length > 0) content[key] = rest;
+          else delete content[key];
+        }
       }
       for (const [key, value] of Object.entries(next)) {
         content[key] = isObject(value) ? keepUntranslated(content[key], value) : value;
