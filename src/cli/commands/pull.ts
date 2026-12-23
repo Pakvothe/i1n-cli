@@ -6,6 +6,7 @@ import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { getParser } from "../../parsers/index.js";
 import { nativeNotices } from "../../parsers/native-locales.js";
+import { readRewritableTexts, withUnsyncedTexts } from "../../shared/local-files.js";
 import { generateTypeDefinitions } from "../../shared/codegen.js";
 import {
   buildNextState,
@@ -19,9 +20,14 @@ import type { I1nProjectConfig } from "../../shared/types.js";
 /**
  * Core pull logic: fetch translations, write files, generate types, update push state.
  * Reused by both `i1n pull` command and auto-pull after translation in `i1n push`.
+ *
+ * `i1n pull` leaves the files as the server has them. Automatic pulls pass
+ * `keepUnsynced`, so texts the server never received stay in the files; they
+ * throw, leaving files and push state as they are, if a file can't be read.
  */
 export async function executePull(
   config: I1nProjectConfig,
+  { keepUnsynced = false } = {},
 ): Promise<{ wordings: number; languages: number }> {
   const result = await callCliSync(
     "pull",
@@ -45,10 +51,19 @@ export async function executePull(
 
   // Their files are edited, not rewritten: say what was deleted on the server
   const removed = native ? removedOnServer(readPushState(config.localesDir), wordings) : [];
-  parser.write(config.localesDir, wordings, langObjects, config.sourceLocale, removed);
+  const written = keepUnsynced
+    ? withUnsyncedTexts(
+        wordings,
+        langObjects.map((l: { code: string }) => l.code),
+        readRewritableTexts(config.localesDir, config.format, config.sourceLocale),
+        config.format,
+        readPushState(config.localesDir),
+      )
+    : wordings;
+  parser.write(config.localesDir, written, langObjects, config.sourceLocale, removed);
 
   if (!native) {
-    const typeDefs = generateTypeDefinitions(wordings, config.sourceLocale);
+    const typeDefs = generateTypeDefinitions(written, config.sourceLocale);
     const typesPath = path.join(config.localesDir, "i1n.d.ts");
     fs.mkdirSync(path.dirname(typesPath), { recursive: true });
     fs.writeFileSync(typesPath, typeDefs, "utf-8");
