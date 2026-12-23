@@ -4,7 +4,7 @@
 
 - GitHub Action: run `i1n check` on pull requests with annotations and a job summary, without an account or API key.
 - Fixed: with `typescript`, a text with an apostrophe (`Don't`), written by `i1n pull` or by hand, made the file unreadable, so `push` skipped it. Texts with `word:` or `, }` inside are no longer altered when read. The file is still read as data, never run.
-- With `nested-json` and `typescript`, lists aren't synced, and a rewrite of the file removed them without a word. Now each one is named in a warning, and while a file has one, the automatic pull and the write-back of `push` leave your local files alone. `i1n pull` still removes them, and the messages about skipped files say to copy the lists first. `check` counts them as warnings, so its exit code doesn't change.
+- With `nested-json` (one folder per language) and `typescript`, lists aren't synced, and a rewrite of the file removed them without a word. Now each one is named in a warning, and while a file has one, the automatic pull and the write-back of `push` leave your local files alone. `i1n pull` still removes them, and the messages about skipped files say to copy the lists first. `check` counts them as warnings, so its exit code doesn't change.
 - MCP: without `i1n.config.json`, the tools and the `i1n://project` resource now say what the person has to do (with a sign-up link) and what works without an account. An invalid config names the field. `i1n_setup_bridge` adds `signupUrl` and `nextSteps`.
 - MCP: every tool declares `title`, `readOnlyHint` and `openWorldHint` (plus `destructiveHint` when it writes), and its description says whether it writes files or spends credits. Names, parameters and existing response fields don't change.
 - MCP: a rejected request now includes the server's reason (for example `Invalid API key`).
@@ -13,6 +13,11 @@
 - Fixed: with `yaml` and `arb`, a `push` that brought a change from the server could rewrite the file with only that namespace.
 - `i1n_push` no longer rewrites local files when one of them can't be read, as `i1n push` already did.
 - `i1n push --translate` and the MCP tools `i1n_translate` and `i1n_extract_and_translate` now warn about each requested language that won't be translated because the project doesn't have it (or it's over the plan's limit), and suggest the closest code. Before, it was skipped without a word. Valid codes and exit codes don't change.
+- The CLI runs on Node.js 18 and 20 again. Every command that talks to the server failed there with "native WebSocket not found", and `init` reported it as "Invalid API key". It no longer depends on `@supabase/supabase-js`.
+- `i1n init` says "Invalid API key" only when the server rejects the request; if it can't be reached, it says so.
+- `i1n init` without a terminal explains that it needs one instead of printing a stack trace. It still exits 1.
+- next-intl with one file per language (`messages/en.json`): `push` and `check` read the keys and `pull` writes them back. Before, `init` detected it and `push` answered "No translation keys found".
+- With `sourceLocale` set to `en` (or `en-US`), the generated `i1n.d.ts` includes the variables of each text. Before, `t()` rejected them.
 - `i1n init`: choosing "I don't have an API key" now shows the sign-up link and the steps to get one, and lets you paste the key right there. Before, it ended and you had to run `init` again. With a key or an existing config, nothing changes.
 - README: links to i1n.ai and sign-up carry `utm_source=github_npm`, and the Enterprise row matches the pricing page.
 - `i1n check` runs in CI without `i1n.config.json`: pass `--locales-dir`, `--format` and `--source`. Before, it failed on a clean checkout, because `i1n init` gitignores that file.

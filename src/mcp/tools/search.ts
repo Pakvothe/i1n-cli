@@ -1,5 +1,6 @@
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
+import { localeForCode } from "../../shared/languages.js";
 import { text, error } from "./helpers.js";
 import { noConfigError } from "./no-config.js";
 
@@ -37,7 +38,7 @@ export async function handleSearch({ query }: { query: string }) {
   const matches = wordings.filter((w) => {
     if (w.key.toLowerCase().includes(searchQuery)) return true;
     if (w.namespace.toLowerCase().includes(searchQuery)) return true;
-    const sourceValue = w.value_json[config.sourceLocale];
+    const sourceValue = w.value_json[localeForCode(config.sourceLocale, Object.keys(w.value_json)) ?? ""];
     if (sourceValue && sourceValue.toLowerCase().includes(searchQuery)) return true;
     return false;
   });
