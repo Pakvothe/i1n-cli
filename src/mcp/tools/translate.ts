@@ -1,8 +1,10 @@
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
+import { LocalFilesKept } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
 import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
+import { fetchUnknownTargetWarnings, MCP_ADD_HINT } from "../../shared/translate-targets.js";
 
 export async function handleTranslate({ languages }: { languages: string }) {
   const config = readProjectConfig();
@@ -19,7 +21,11 @@ export async function handleTranslate({ languages }: { languages: string }) {
     return error("No target languages specified. Provide a comma-separated list (e.g. 'es,fr,de').");
   }
 
-  const messages: string[] = [];
+  const messages: string[] = await fetchUnknownTargetWarnings(
+    targetLangs,
+    config,
+    MCP_ADD_HINT,
+  );
 
   // Estimate translation cost
   let estimate;
@@ -37,7 +43,8 @@ export async function handleTranslate({ languages }: { languages: string }) {
   }
 
   if (estimate.estimated_cost === 0) {
-    return text("All translations are already up to date for the specified languages.");
+    messages.push("All translations are already up to date for the specified languages.");
+    return text(messages.join("\n"));
   }
 
   messages.push(`Estimate: ${estimate.estimated_cost} WU (${estimate.cache_count} cached, ${estimate.ai_count} AI)`);
@@ -82,13 +89,13 @@ export async function handleTranslate({ languages }: { languages: string }) {
 
   // Auto-pull (even on timeout — will get whatever is done so far)
   try {
-    const pullResult = await executePull(config);
+    const pullResult = await executePull(config, { keepUnsynced: true });
     messages.push(
       `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
     );
   } catch (err) {
     messages.push(
-      `Warning: Auto-pull failed (${err instanceof Error ? err.message : "unknown error"}). Run \`i1n pull\` manually.`,
+      `Warning: Auto-pull failed (${err instanceof Error ? err.message : "unknown error"}).${err instanceof LocalFilesKept ? "" : " Run \`i1n pull\` manually."}`,
     );
   }
 

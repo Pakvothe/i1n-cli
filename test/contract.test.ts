@@ -33,6 +33,8 @@ let unknownActions: string[] = [];
 let translationFailures: number | null | undefined;
 /** Causes of those failures, as a newer server sends them. */
 let failureReasons: { reason: string; count: number }[] | undefined;
+/** What `pull` reports when asked for terminology flags; `null` is an older server. */
+let terminologyFlags: { namespace: string; key: string; lang: string; terms: string[] }[] | null = [];
 /** Languages `add-language` can offer. */
 let availableLanguages: { code: string; language: string; name: string; flag: string }[] = [];
 let clock = 0;
@@ -58,6 +60,7 @@ function respond(action: string, params: any): unknown {
         wordings: rows.map((r) => ({ ...r, description: null })),
         languages: [...new Set(rows.flatMap((r) => Object.keys(r.value_json)))].sort(),
         namespaces: [...new Set(rows.map((r) => r.namespace))].sort(),
+        ...(params.include_terminology_flags && terminologyFlags && { terminology_flags: terminologyFlags }),
       };
     case "pull-revisions":
       return { revisions: rows.map(({ namespace, key, updated_at }) => ({ namespace, key, updated_at })) };
@@ -147,6 +150,7 @@ beforeEach(() => {
   translationFailures = undefined;
   failureReasons = undefined;
   availableLanguages = [];
+  terminologyFlags = [];
 });
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -597,6 +601,55 @@ describe("contract: check", () => {
       key: "greeting",
       lang: "es_es",
     });
+  });
+
+  test("--terminology fails on flagged texts and names key, language and term", async () => {
+    const dir = await pulledWorkdir();
+    terminologyFlags = [{ namespace: "shop", key: "cart.empty", lang: "es_es", terms: ["carrito"] }];
+
+    // Without the flag the same project still passes, offline
+    expect((await run(dir, "check")).code).toBe(0);
+    expect(calls).toHaveLength(0);
+
+    const { code, output } = await run(dir, "check", "--terminology");
+    expect(code).toBe(1);
+    expect(output).toContain("shop.cart.empty [es_es] — flagged term(s): carrito");
+    expect(calls.map((c) => c.params)).toEqual([
+      { project_id: PROJECT_ID, include_terminology_flags: true },
+    ]);
+
+    const json = await run(dir, "check", "--terminology", "--json");
+    expect(json.code).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      counts: { errors: 1 },
+      terminology: { checked: true },
+      issues: [{ type: "terminology", namespace: "shop", key: "cart.empty", lang: "es_es" }],
+    });
+  });
+
+  test("--terminology passes when nothing is flagged, and writes no files", async () => {
+    const dir = await pulledWorkdir();
+    writeLocale(dir, "es_es", { greeting: "Hola {name}", cart: { empty: "Sin publicar" } });
+    const { code, output } = await run(dir, "check", "--terminology");
+    expect(code).toBe(0);
+    expect(output).toContain("All translations are consistent.");
+    expect(readLocale(dir, "es_es").cart.empty).toBe("Sin publicar");
+  });
+
+  test("--terminology never passes when the server can't be asked", async () => {
+    const dir = await pulledWorkdir();
+    terminologyFlags = null; // older server: same response, no new field
+    const old = await run(dir, "check", "--terminology");
+    expect(old.code).toBe(2);
+    expect(old.output).toContain("Terminology was NOT checked");
+    expect(old.output).not.toContain("All translations are consistent.");
+
+    const json = await run(dir, "check", "--terminology", "--json");
+    expect(json.code).toBe(2);
+    expect(JSON.parse(json.stdout).terminology.checked).toBe(false);
+
+    unknownActions = ["pull"];
+    expect((await run(dir, "check", "--terminology")).code).toBe(2);
   });
 
   test("a setup problem exits 2", async () => {

@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { ParseWarning } from "../shared/types.js";
 
 const MAX_DEPTH = 50;
 export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -13,6 +14,29 @@ export function safePathSegment(segment: string): string {
     throw new Error(`Invalid path segment: "${segment}"`);
   }
   return base;
+}
+
+/**
+ * One warning per list with something in it. i1n doesn't sync lists, so a
+ * rewrite of the file would erase them.
+ */
+export function listWarnings(
+  file: string,
+  obj: Record<string, unknown>,
+  prefix = "",
+  depth = 0,
+): ParseWarning[] {
+  if (depth > MAX_DEPTH) return [];
+  return Object.entries(obj).flatMap(([key, value]) => {
+    const fullKey = prefix ? `${prefix}.${key}` : key;
+    if (Array.isArray(value)) {
+      if (value.length === 0) return [];
+      const message = `"${fullKey}" is a list, which i1n doesn't sync: \`i1n pull\` removes it from this file`;
+      return [{ file, message, severity: "warning" as const }];
+    }
+    if (typeof value !== "object" || value === null) return [];
+    return listWarnings(file, value as Record<string, unknown>, fullKey, depth + 1);
+  });
 }
 
 export function flattenObject(
