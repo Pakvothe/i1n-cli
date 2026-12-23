@@ -31,6 +31,8 @@ let untranslated = 0;
 let unknownActions: string[] = [];
 /** Set to have something to translate; see `translation-progress` below. */
 let translationFailures: number | null | undefined;
+/** Causes of those failures, as a newer server sends them. */
+let failureReasons: { reason: string; count: number }[] | undefined;
 /** Languages `add-language` can offer. */
 let availableLanguages: { code: string; language: string; name: string; flag: string }[] = [];
 let clock = 0;
@@ -103,6 +105,7 @@ function respond(action: string, params: any): unknown {
         status: "done",
         // `null` stands for an older server, which doesn't send the field.
         ...(translationFailures !== null && { failed: translationFailures }),
+        ...(failureReasons && { failure_reasons: failureReasons }),
       };
   }
 }
@@ -142,6 +145,7 @@ beforeEach(() => {
   untranslated = 0;
   unknownActions = [];
   translationFailures = undefined;
+  failureReasons = undefined;
   availableLanguages = [];
 });
 
@@ -537,6 +541,16 @@ describe("contract: failed translations", () => {
     expect(output).not.toContain("Translation complete (2 items)");
     expect(code).toBe(0);
     expect(calls.find((c) => c.action === "translation-progress")!.params.since).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  test("says why they failed when the server tells", async () => {
+    failureReasons = [{ reason: "provider_rate_limit", count: 1 }];
+    const { code, output } = await pushAndTranslate(1);
+
+    expect(output).toContain("1 of 2 AI translations failed");
+    expect(output).toContain("over its rate limit");
+    expect(output).not.toContain("own Gemini key");
+    expect(code).toBe(0);
   });
 
   test("says complete when the server reports none, or is too old to report", async () => {

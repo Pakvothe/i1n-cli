@@ -10,6 +10,7 @@ import {
   CLI_RETRY_HINT,
   failedTranslationsWarning,
 } from "../../shared/translation-failures.js";
+import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { getParser } from "../../parsers/index.js";
 import {
   buildNextState,
@@ -32,11 +33,11 @@ import type {
   PullResponse,
   PushConflict,
   PushResponse,
+  FailureReason,
   TranslationProgressResponse,
   Wording,
 } from "../../shared/types.js";
 
-const MAX_WAIT_MS = 3 * 60 * 1000; // 3 minutes
 const MAX_CONSECUTIVE_ERRORS = 10;
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -168,21 +169,22 @@ async function waitForTranslation(
   apiKey: string,
   spinner: ReturnType<typeof p.spinner>,
   since?: string,
-): Promise<{ done: boolean; failed: number }> {
+): Promise<{ done: boolean; failed: number; failureReasons?: FailureReason[] }> {
   const startTime = Date.now();
   let lastMessage = "";
   let pollInterval = 500;
   let lastCompleted = 0;
   let consecutiveErrors = 0;
-  let failed = 0;
+  const wait = new TranslationWait(isInteractiveTerminal());
+  const result = (done: boolean) => ({
+    done,
+    failed: wait.failed,
+    failureReasons: wait.failureReasons,
+  });
 
   while (true) {
-    if (Date.now() - startTime > MAX_WAIT_MS) {
-      return { done: false, failed };
-    }
-
-    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-      return { done: false, failed };
+    if (wait.expired() || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+      return result(false);
     }
 
     await new Promise((resolve) => setTimeout(resolve, pollInterval));
@@ -201,10 +203,10 @@ async function waitForTranslation(
       continue;
     }
 
-    failed = progress.failed ?? 0;
+    wait.update(progress);
 
     if (progress.status === "done") {
-      return { done: true, failed };
+      return result(true);
     }
 
     const { total, completed, remaining } = progress;
@@ -959,7 +961,7 @@ export const pushCommand = new Command("push")
         const aiSpinner = p.spinner();
         aiSpinner.start(`Translating ${result.queued} items with AI...`);
 
-        const { done, failed } = await waitForTranslation(config.projectId, config.apiKey, aiSpinner, result.queued_at);
+        const { done, failed, failureReasons } = await waitForTranslation(config.projectId, config.apiKey, aiSpinner, result.queued_at);
 
         if (done) {
           aiSpinner.stop(
@@ -973,7 +975,7 @@ export const pushCommand = new Command("push")
         }
 
         if (failed) {
-          p.log.warn(failedTranslationsWarning(failed, result.queued, CLI_RETRY_HINT));
+          p.log.warn(failedTranslationsWarning(failed, result.queued, CLI_RETRY_HINT, failureReasons));
         }
       }
 

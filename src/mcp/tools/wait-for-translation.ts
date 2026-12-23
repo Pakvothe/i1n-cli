@@ -3,9 +3,9 @@ import {
   failedTranslationsWarning,
   MCP_RETRY_HINT,
 } from "../../shared/translation-failures.js";
-import type { TranslationProgressResponse } from "../../shared/types.js";
+import { TranslationWait } from "../../shared/translation-wait.js";
+import type { FailureReason, TranslationProgressResponse } from "../../shared/types.js";
 
-const MAX_WAIT_MS = 3 * 60 * 1000; // 3 minutes
 const MAX_CONSECUTIVE_ERRORS = 10;
 
 export interface WaitResult {
@@ -13,12 +13,13 @@ export interface WaitResult {
   completed: number;
   total: number;
   failed: number;
+  failureReasons?: FailureReason[];
 }
 
 /** What the tool tells the agent once it stops waiting. */
 export function waitMessage(result: WaitResult, queued: number): string {
   const warning = result.failed
-    ? failedTranslationsWarning(result.failed, queued, MCP_RETRY_HINT)
+    ? failedTranslationsWarning(result.failed, queued, MCP_RETRY_HINT, result.failureReasons)
     : "";
   if (result.done) return warning || "AI translation complete.";
   const pending =
@@ -35,17 +36,19 @@ export async function waitForTranslation(
 ): Promise<WaitResult> {
   let pollInterval = 1000;
   let lastCompleted = 0;
-  let failed = 0;
   let consecutiveErrors = 0;
-  const startTime = Date.now();
+  // An agent is waiting on the tool call: never longer than the base wait.
+  const wait = new TranslationWait(false);
 
   while (true) {
-    if (Date.now() - startTime > MAX_WAIT_MS) {
-      return { done: false, completed: lastCompleted, total: 0, failed };
-    }
-
-    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-      return { done: false, completed: lastCompleted, total: 0, failed };
+    if (wait.expired() || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+      return {
+        done: false,
+        completed: lastCompleted,
+        total: 0,
+        failed: wait.failed,
+        failureReasons: wait.failureReasons,
+      };
     }
 
     await new Promise((resolve) => setTimeout(resolve, pollInterval));
@@ -64,10 +67,16 @@ export async function waitForTranslation(
       continue;
     }
 
-    failed = progress.failed ?? 0;
+    wait.update(progress);
 
     if (progress.status === "done") {
-      return { done: true, completed: progress.completed, total: progress.total, failed };
+      return {
+        done: true,
+        completed: progress.completed,
+        total: progress.total,
+        failed: wait.failed,
+        failureReasons: wait.failureReasons,
+      };
     }
 
     const madeProgress = progress.completed > lastCompleted;
