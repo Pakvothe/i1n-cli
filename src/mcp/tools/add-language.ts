@@ -2,6 +2,7 @@ import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
 import { text, error } from "./helpers.js";
+import { noConfigError } from "./no-config.js";
 import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
 
 export async function handleAddLanguage({
@@ -13,7 +14,7 @@ export async function handleAddLanguage({
 }) {
   const config = readProjectConfig();
   if (!config) {
-    return error("No i1n.config.json found. Run `i1n init` first.");
+    return noConfigError();
   }
 
   const selectedCodes = languages

@@ -5,6 +5,7 @@ import { resolveCheckSettings } from "../../shared/check-settings.js";
 import { getParser } from "../../parsers/index.js";
 import { runCheck } from "../../shared/check.js";
 import { text, error } from "./helpers.js";
+import { OFFLINE_CHECK } from "./no-config.js";
 
 export async function handleCheck(args: { minCoverage?: number }) {
   const resolved = resolveCheckSettings();
@@ -12,7 +13,12 @@ export async function handleCheck(args: { minCoverage?: number }) {
     return error(resolved.error);
   }
   if ("missingFlags" in resolved) {
-    return error("No i1n.config.json found. Run `i1n init` first.");
+    return error(
+      [
+        "No i1n.config.json found. Run `i1n init` first.",
+        `Checking needs no account: from the project folder, ${OFFLINE_CHECK}`,
+      ].join("\n"),
+    );
   }
   const { settings } = resolved;
 
