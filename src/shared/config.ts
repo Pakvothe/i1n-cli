@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { I1nProjectConfig } from "./types.js";
 
-const PROJECT_CONFIG = "i1n.config.json";
+export const PROJECT_CONFIG = "i1n.config.json";
 
 const SAFE_PATH = z.string().refine(
   (val) => !val.includes("..") && !path.isAbsolute(val),
@@ -15,7 +15,7 @@ const LOCALE_CODE = z.string().regex(
   "Invalid locale code format",
 );
 
-const ProjectConfigSchema = z.object({
+export const ProjectConfigSchema = z.object({
   apiKey: z.string().startsWith("i1n_"),
   projectId: z.string().uuid(),
   localesDir: SAFE_PATH,

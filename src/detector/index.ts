@@ -1,3 +1,4 @@
+import { singleFileLocales } from "../parsers/single-file.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { DetectionResult, Format, Framework } from "../shared/types.js";
@@ -283,6 +284,12 @@ function detectSourceLocale(localesDir: string, format: Format): string {
 
   for (const prio of priority) {
     if (entries.some((e) => e.isDirectory() && e.name === prio)) return prio;
+  }
+
+  // One file per locale: "en" if there is one, else the only or first one
+  if (format === "nested-json") {
+    const locales = singleFileLocales(localesDir);
+    if (locales.length > 0) return priority.find((p) => locales.includes(p)) ?? locales[0];
   }
 
   const localeDirs = entries.filter(
