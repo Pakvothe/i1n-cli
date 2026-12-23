@@ -135,6 +135,30 @@ i1n pull
 
 Where `i1n.config.json` exists, `check` reads it and you need no options. An option you pass wins over the file.
 
+#### GitHub Action
+
+_Available from the next release._ Shows the problems as annotations on the pull request and in the job summary. No account, API key or token.
+
+```yaml
+# .github/workflows/translations.yml
+name: Translations
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Pakvothe/i1n-cli@v1.8.0
+        with:
+          locales-dir: locales
+          format: nested-json
+          source: en
+```
+
+`version` picks the CLI version (default `latest`). `fail-on-error: "false"` reports errors without failing the job; a check that can't run fails either way. Missing translations are warnings, broken placeholders and unreadable files are errors. Linux and macOS runners.
+
 #### Fail on terminology violations
 
 `i1n check --terminology` also asks i1n for the texts it has flagged for breaking a terminology rule, lists each key, language and term, and exits `1` if there are any. It needs network access and your project's complete `i1n.config.json`, **API key included**. `--locales-dir`, `--format` and `--source` don't replace it, so in CI restore that file from a secret before this step. If i1n can't be asked, it exits `2` instead of passing.
