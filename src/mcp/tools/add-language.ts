@@ -1,6 +1,7 @@
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
+import { LocalFilesKept } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
 import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
 
@@ -141,7 +142,7 @@ export async function handleAddLanguage({
       );
     } catch (err) {
       messages.push(
-        `Warning: Auto-pull failed (${err instanceof Error ? err.message : "unknown error"}). Run \`i1n pull\` manually.`,
+        `Warning: Auto-pull failed (${err instanceof Error ? err.message : "unknown error"}).${err instanceof LocalFilesKept ? "" : " Run \`i1n pull\` manually."}`,
       );
     }
   }

@@ -68,6 +68,8 @@ beforeAll(async () => {
             available_credits: 100, credits_limit: 100, plan_id: "starter",
             cache_cost_per_item: 1, ai_cost_per_item: 1, cache_count: 1, ai_count: 0, estimated_cost: 1, languages: [],
           });
+        case "add-language":
+          return Response.json({ added: body.params.languages, active_languages: ["en_us", "es_ar"] });
         case "translate":
           return Response.json({ cached: {}, queued: 0, credits_used: 1 });
         default:
@@ -406,6 +408,7 @@ describe("a list in a local file", () => {
   for (const [name, translate] of [
     ["i1n_translate", mcpTranslate],
     ["push --translate", () => cli("push", "--translate", "es_ar")],
+    ["i1n_add_language", () => mcp("add-language", "handleAddLanguage", { languages: "es_ar" })],
   ] as const) {
     test(`the automatic pull of ${name} says to copy the lists, not that it couldn't read`, async () => {
       withList();
