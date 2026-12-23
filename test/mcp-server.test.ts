@@ -100,6 +100,21 @@ describe("MCP server", () => {
     }
   });
 
+  test("setup_bridge without a config reports the stack's status", async () => {
+    const empty = await start();
+    const result = await empty.callTool({
+      name: "i1n_setup_bridge",
+      arguments: { apiKey: "invented", write: true },
+    });
+    const body = JSON.parse((result.content as Array<{ text: string }>)[0].text);
+    expect(body.status).toBe("no_library");
+    expect(body.signupUrl).toContain("utm_medium=mcp");
+    expect(fs.existsSync(path.join(dirs.at(-1)!, "i1n.config.json"))).toBe(false);
+
+    const js = await start({ "package.json": JSON.stringify({ dependencies: { i18next: "^23" } }) });
+    expect(JSON.parse(await call(js, "i1n_setup_bridge")).status).toBe("needs_api_key");
+  });
+
   test("i1n_check works with no account or API key", async () => {
     const client = await start({
       "i1n.config.json": JSON.stringify({ localesDir: "locales", format: "flat-json", sourceLocale: "en" }),
