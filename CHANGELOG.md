@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `i1n check` runs in CI without `i1n.config.json`: pass `--locales-dir`, `--format` and `--source`. Before, it failed on a clean checkout, because `i1n init` gitignores that file.
+- `check` no longer needs `apiKey` or `projectId`. It never used them.
+- When `i1n.config.json` is invalid, `check` names the field instead of saying the file doesn't exist. It never prints the file's values.
+- With a valid config, output and exit codes are unchanged.
+
 ## 1.7.1
 
 - `i1n push` no longer crashes without a terminal (CI, `</dev/null`) when translations are missing. It pushes, tells you to run `i1n push --translate`, and exits 0 without translating or spending credits. In a terminal it still asks.
