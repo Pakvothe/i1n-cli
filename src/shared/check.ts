@@ -91,7 +91,7 @@ export function runCheck(
   for (const warning of parseWarnings) {
     issues.push({
       type: "parse_warning",
-      severity: "error",
+      severity: warning.severity ?? "error",
       namespace: "",
       key: warning.file,
       detail: warning.message,

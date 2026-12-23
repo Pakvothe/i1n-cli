@@ -316,7 +316,7 @@ for (const [format, file, content] of [
 
 /** An automatic pull would rewrite a file it couldn't read, erasing what was never pushed. */
 describe("an unreadable file and the automatic pull", () => {
-  const APOSTROPHE = `export default { "one": "Don't", "new": "New" } as const;\n`;
+  const UNPARSEABLE = `export default { "one": greeting, "new": "New" } as const;\n`;
   const state = () =>
     fs.existsSync(path.join(dir, "locales", ".i1n-push-state.json")) ? read(".i1n-push-state.json") : "";
 
@@ -326,16 +326,26 @@ describe("an unreadable file and the automatic pull", () => {
   ] as const) {
     test(`${name} leaves a typescript file it can't parse, and says so`, async () => {
       config("typescript");
-      write("en_us/default.ts", APOSTROPHE);
+      write("en_us/default.ts", UNPARSEABLE);
       write("en_us/other.ts", 'export default { "a": "A" } as const;\n');
       remote = [wording("default", "one", { en_us: "Don't" })];
       const output = await translate();
-      expect(read("en_us/default.ts")).toBe(APOSTROPHE);
+      expect(read("en_us/default.ts")).toBe(UNPARSEABLE);
       expect(output).toContain("Local files were not updated");
       expect(output).toContain("default.ts");
       expect(output).not.toContain("Pulled");
     });
   }
+
+  test("an apostrophe in a typescript file doesn't stop the automatic pull", async () => {
+    config("typescript");
+    write("en_us/default.ts", `export default { "one": "Don't" } as const;\n`);
+    remote = [wording("default", "one", { en_us: "Don't" }), wording("default", "two", { en_us: "Two" })];
+    const output = await mcpTranslate();
+    expect(output).not.toContain("Local files were not updated");
+    expect(read("en_us/default.ts")).toContain(`"two": "Two"`);
+    expect(read("en_us/default.ts")).toContain(`"one": "Don't"`);
+  });
 
   test("broken JSON stays as it is and the push state doesn't move", async () => {
     config();

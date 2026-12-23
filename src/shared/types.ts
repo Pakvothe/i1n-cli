@@ -57,6 +57,8 @@ export interface DetectionResult {
 export interface ParseWarning {
   file: string;
   message: string;
+  /** How `check` counts it. Without it, an error. */
+  severity?: "warning";
 }
 
 export interface ParseResult {

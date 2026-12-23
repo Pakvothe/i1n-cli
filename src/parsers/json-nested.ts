@@ -7,7 +7,7 @@ import type {
   ParseWarning,
   Wording,
 } from "../shared/types.js";
-import { flattenObject, unflattenObject, safePathSegment } from "./utils.js";
+import { flattenObject, unflattenObject, safePathSegment, listWarnings } from "./utils.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
 
@@ -59,6 +59,7 @@ export const jsonNestedParser: I1nParser = {
           continue;
         }
 
+        warnings.push(...listWarnings(filePath, content));
         const flat = flattenObject(content);
 
         for (let [key, value] of Object.entries(flat)) {
