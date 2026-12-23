@@ -7,8 +7,11 @@ import { readProjectConfig } from "../../shared/config.js";
 import { getParser } from "../../parsers/index.js";
 import { runCheck } from "../../shared/check.js";
 import type { CheckIssue, CheckReport } from "../../shared/check.js";
+import { callCliSync } from "../../shared/supabase.js";
+import type { I1nProjectConfig } from "../../shared/types.js";
 
 const ISSUE_LABELS: Record<CheckIssue["type"], string> = {
+  terminology: "Terminology violations flagged in i1n",
   parse_warning: "File problems",
   placeholder_mismatch: "Placeholder mismatches",
   missing_key: "Missing translations",
@@ -63,9 +66,42 @@ export function printReport(report: CheckReport): void {
   }
 }
 
+/**
+ * Add the texts i1n has flagged for breaking a terminology rule. Returns why
+ * they couldn't be read, so that case is never reported as a pass.
+ */
+async function addTerminologyFlags(
+  report: CheckReport,
+  config: I1nProjectConfig,
+): Promise<string | undefined> {
+  try {
+    const { terminology_flags: flags } = await callCliSync(
+      "pull",
+      { project_id: config.projectId, include_terminology_flags: true },
+      config.apiKey,
+    );
+    if (!Array.isArray(flags)) {
+      return "The i1n server did not report terminology flags. It may not support this option yet.";
+    }
+    for (const flag of flags) {
+      report.issues.push({
+        type: "terminology",
+        severity: "error",
+        namespace: flag.namespace,
+        key: flag.key,
+        lang: flag.lang,
+        detail: `flagged term(s): ${flag.terms.join(", ")}`,
+      });
+    }
+    report.counts.errors += flags.length;
+  } catch (err) {
+    return err instanceof Error ? err.message : "Unknown error";
+  }
+}
+
 export const checkCommand = new Command("check")
   .description(
-    "Validate local translation files: missing keys, broken placeholders, coverage. Offline — safe for CI.",
+    "Validate local translation files: missing keys, broken placeholders, coverage. Offline unless you pass --terminology — safe for CI.",
   )
   .option(
     "--min-coverage <percent>",
@@ -73,7 +109,11 @@ export const checkCommand = new Command("check")
     parseFloat,
   )
   .option("--json", "Output the full report as JSON (for CI tooling)")
-  .action(async (options: { minCoverage?: number; json?: boolean }) => {
+  .option(
+    "--terminology",
+    "Also fail on texts that i1n has flagged for breaking a terminology rule (needs network). Only existing flags count: saving a rule doesn't re-check saved texts",
+  )
+  .action(async (options: { minCoverage?: number; json?: boolean; terminology?: boolean }) => {
     const config = readProjectConfig();
     if (!config) {
       console.error("No i1n.config.json found. Run `i1n init` first.");
@@ -111,9 +151,16 @@ export const checkCommand = new Command("check")
       minCoverage: options.minCoverage,
     });
 
+    const unchecked = options.terminology
+      ? await addTerminologyFlags(report, config)
+      : undefined;
+
     if (options.json) {
-      console.log(JSON.stringify(report, null, 2));
-      process.exit(report.counts.errors > 0 ? 1 : 0);
+      const terminology = options.terminology
+        ? { terminology: unchecked ? { checked: false, error: unchecked } : { checked: true } }
+        : {};
+      console.log(JSON.stringify({ ...report, ...terminology }, null, 2));
+      process.exit(unchecked ? 2 : report.counts.errors > 0 ? 1 : 0);
     }
 
     p.intro("i1n check");
@@ -123,6 +170,14 @@ export const checkCommand = new Command("check")
     );
 
     printReport(report);
+
+    if (unchecked) {
+      p.log.error(`Could not check terminology: ${sanitize(unchecked)}`);
+      p.outro(
+        `Terminology was NOT checked. ${report.counts.errors} other error(s), ${report.counts.warnings} warning(s).`,
+      );
+      process.exit(2);
+    }
 
     if (report.counts.errors > 0) {
       p.outro(
