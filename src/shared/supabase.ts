@@ -179,9 +179,12 @@ export async function callCliSync<T extends Action>(
   );
 
   if (error) {
-    const reason = _isMCP ? await serverReason(error) : "";
-    const message = error.message ?? `Request failed: ${action}`;
-    throw new Error(reason ? `${message}: ${reason}` : message);
+    // The server's reason replaces the generic message. MCP keeps both.
+    const reason = await serverReason(error);
+    const generic = error.message ?? `Request failed: ${action}`;
+    const message = !reason ? generic : _isMCP ? `${generic}: ${reason}` : reason;
+    const status = (error as { context?: Response }).context?.status;
+    throw Object.assign(new Error(message), { status });
   }
 
   return data as ActionResponseMap[T];

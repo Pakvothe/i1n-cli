@@ -134,9 +134,11 @@ async function runInit(): Promise<void> {
       break;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Only a response from the server says anything about the key
+      // A 401 is about the key. So is, as far as we can tell, a response
+      // that gave no reason (the generic "non-2xx" message).
+      const status = (err as { status?: number }).status;
       spinner.stop(
-        message.includes("non-2xx")
+        status === 401 || message.includes("non-2xx")
           ? "Invalid API key. Please check your key and try again."
           : `Could not validate the key: ${message}`,
       );

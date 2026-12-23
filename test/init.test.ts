@@ -11,6 +11,9 @@ const ROOT = path.resolve(import.meta.dir, "..");
 const CLI = path.join(ROOT, "dist", "cli.js");
 const API_KEY = `i1n_${"a".repeat(32)}`;
 const PROJECT_ID = "30000000-0000-4000-8000-000000000001";
+// Keys the fake server rejects with something other than "Invalid API key"
+const LIMIT_KEY = `i1n_${"b".repeat(32)}`;
+const NO_REASON_KEY = `i1n_${"c".repeat(32)}`;
 const SIGNUP_URL = "https://dashboard.i1n.ai/login?utm_source=cli&utm_medium=init";
 const ENTER = "\r";
 const DOWN = "\x1b[B";
@@ -30,6 +33,12 @@ beforeAll(async () => {
     async fetch(req) {
       const { action } = (await req.json()) as { action: string };
       actions.push(action);
+      if (req.headers.get("x-i1n-key") === LIMIT_KEY) {
+        return Response.json({ error: "Language limit reached (invented)" }, { status: 400 });
+      }
+      if (req.headers.get("x-i1n-key") === NO_REASON_KEY) {
+        return new Response("<html>bad gateway</html>", { status: 502 });
+      }
       if (req.headers.get("x-i1n-key") !== API_KEY) {
         return Response.json({ error: "Invalid API key" }, { status: 401 });
       }
@@ -140,6 +149,21 @@ describe("init without an API key", () => {
       apiKey: API_KEY,
       projectId: PROJECT_ID,
     });
+  });
+});
+
+describe("init when the server rejects the key", () => {
+  test.each([
+    ["a 401", `i1n_${"d".repeat(32)}`, "Invalid API key. Please check your key"],
+    ["another reason", LIMIT_KEY, "Could not validate the key: Language limit reached (invented)"],
+    ["no readable reason", NO_REASON_KEY, "Invalid API key. Please check your key"],
+  ])("answers %s", async (_name, key, expected) => {
+    const { output } = await init(newDir(), [
+      ["Connect to i1n", ENTER],
+      ["Paste your API key", key + ENTER],
+      ["Connect to i1n", CTRL_C],
+    ]);
+    expect(output).toContain(expected);
   });
 });
 
