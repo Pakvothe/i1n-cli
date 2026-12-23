@@ -46,7 +46,7 @@ EOF
 (cd "$d" && npx -y i1n@1 check --json)
 ```
 
-The temporary directory holds only the copy and the placeholder config; delete it when you are done. If your environment refuses the heredoc, write the same file with your editing tool; if it refuses that too, tell the user the check could not run and why.
+The temporary directory holds only the copy and the placeholder config; delete it when you are done (file by file if recursive delete is refused). If your environment refuses the heredoc, write the same file with your editing tool; if it refuses that too, tell the user the check could not run and why.
 
 Set `sourceLocale` to the source language exactly as its folder or file is named, and `format` to the one that matches:
 
@@ -87,38 +87,40 @@ Report the findings first. Edit translation files only if asked to fix them.
 2. List the user-facing strings in the component, including `alt`, `aria-label`, `title`, placeholders and error messages. Leave log messages, identifiers and test ids.
 3. Search the source-language file for existing keys before adding new ones.
 4. Add the keys to the source-language file and replace the strings with calls in the project's own style. Use the library's interpolation and plural forms; do not join sentence fragments.
-5. Fill in the other languages yourself, or leave them for i1n (below). Say which you did and that machine translations deserve a human read; if you left keys untranslated, say that the app lacks them until translated.
+5. Fill in the other languages yourself, or leave them for i1n (below): i1n does not translate over text that is already there. Say which you did and that machine translations deserve a human read; if you left keys untranslated, say that the app lacks them until translated.
 6. Run job 1 and the project's build or tests.
 
 ### With i1n (only if the user wants it)
 
-Ask first, even if the request already names i1n: say that it needs an account on i1n.ai, that it uploads the strings, and that translating spends credits from their plan.
+Ask first, even if the request already names i1n: say that it needs an account on i1n.ai, that it uploads the strings, and that translating spends credits from their plan. If `i1n.config.json` already exists, run steps 1 and 2 below first, so one question covers it all.
 
 **Words to avoid in a language or market.** i1n has terminology rules per language, set in the dashboard: they go to the AI with every translation, and translations that use a listed term are flagged for review. Up to 5 terms per language on the Starter and Pro plans, 100 plus instructions on Business and Enterprise. `check` does not test them.
 
 **Credentials.** Never ask the user to paste the API key into the chat, and do not print `i1n.config.json`. If the file is missing, ask them to run `npx -y i1n@1 init` in their own terminal: it asks for the key there, writes the file and adds it to `.gitignore`. It also offers to pull translations and to write AI assistant rules; they can answer no to both. Then confirm the file exists before going on.
 
-**Folder names.** i1n names languages `en_us`, `es_es`, `pt_br`. Pushing from folders named `en` and `es` works, but `pull` then writes new `en_us/` and `es_es/` folders beside them, which the app does not read. Unless the project already uses i1n's codes, use a separate exchange directory and copy strings between it and the app's files yourself:
+**Language codes.** i1n names languages `en_us`, `es_es`, `pt_br`, and a project keeps only the languages that are active in it: `push` drops values in any other language, and `--translate` ignores it. Folders named `en` and `es` are a trap: a short code is matched to the first variant i1n lists, and `pull` then writes `en_us/` and `es_es/` beside the old folders, which the app does not read. The next push mixes both, so an old copy can overwrite a new edit. Unless the project already uses i1n's codes, keep the app's files as they are and use a separate exchange directory named with i1n's codes.
 
-- Layout: `i1n-locales/en/common.json`, `i1n-locales/es/common.json`, and so on (`messages/en.json` goes to `i1n-locales/en/common.json`). Copy the existing translations too. `sourceLocale` stays as it is.
-- Add `i1n-locales/` to `.gitignore`.
-- Tell the user, then change only `localesDir`, without printing the config. If you cannot run this, ask them to edit that line:
+**Steps,** once `i1n.config.json` exists:
 
-```bash
-node -e 'const fs=require("fs"),f="i1n.config.json",c=JSON.parse(fs.readFileSync(f));c.localesDir="i1n-locales";fs.writeFileSync(f,JSON.stringify(c,null,2))'
-```
+1. `npx -y i1n@1 limits` shows the plan, the keys and credits used out of its totals, the language slots and the active language codes (`Active:`). It changes nothing.
+2. Compare `Active:` with the source language and every target language. **If one is missing, stop before pushing**: say that adding it takes a language slot and ask. With their yes, they run `npx -y i1n@1 add-language` in their own terminal (it needs one) or add it in the dashboard. If `add-language` offers to translate, they answer no: that comes after the push. Run `limits` again and use the exact codes it lists. Without their yes, leave that language out and say so.
+3. Set up the exchange directory, if the project needs one:
+   - Layout: `i1n-locales/en_us/common.json`, `i1n-locales/es_es/common.json`, and so on, with the codes from `limits` (`messages/en.json` goes to `i1n-locales/en_us/common.json`). Copy the existing translations too.
+   - Add `i1n-locales/` to `.gitignore`.
+   - Tell the user, then change only `localesDir` and `sourceLocale` (the source language's i1n code), without printing the config. If you cannot run this, ask them to edit those two lines:
 
-**Steps,** once `i1n.config.json` exists and `localesDir` is settled. Start from a clean git tree (ask the user to commit your component edits, or to let you), so every change the CLI makes can be seen and undone: `push` and `pull` write locale files and a `.i1n-push-state.json`; `pull` and `push --translate` also write `i1n.d.ts` and may edit `tsconfig.json` or `jsconfig.json` (revert that edit if you use an exchange directory).
+     ```bash
+     node -e 'const fs=require("fs"),f="i1n.config.json",c=JSON.parse(fs.readFileSync(f));c.localesDir="i1n-locales";c.sourceLocale="en_us";fs.writeFileSync(f,JSON.stringify(c,null,2))'
+     ```
 
-1. `npx -y i1n@1 limits` shows the plan, the keys and credits used out of its totals, and the active languages. It changes nothing.
-2. **Ask before pushing**, unless their yes already covers uploading these strings. It creates keys in their i1n project, and a language that is not active yet takes a language slot.
-3. `npx -y i1n@1 push` uploads the strings. Without a terminal it does not translate: it prints the estimated cost and stops.
-4. Show the user that estimate and the target languages, and **wait for a yes**.
-5. `npx -y i1n@1 push --translate es_es,fr_fr` spends the credits without asking again. Always name the languages; `--translate` alone means all of them.
-6. If translations are still processing, `npx -y i1n@1 pull` later.
-7. Read the translated text before using it. With an exchange directory it is in the folders with i1n's codes (`i1n-locales/es_es/`, not `es/`): add only the new keys to the app's files, with your editing tool. Do not replace whole files: arrays and non-string values do not survive the round trip.
-8. Run job 1 again **on the app's own files**. After an exchange directory, the project's config points at the wrong folder: use the temporary copy and placeholder config, as for a project that has none.
+   On a later round the app's files are still the ones people edit: copy the new and changed strings into the exchange directory before pushing.
+4. Start from a clean git tree (ask the user to commit your edits, `.gitignore` included, or to let you; the same before each later round), so every change the CLI makes can be seen and undone: `push` and `pull` write locale files and a `.i1n-push-state.json`; `pull` and `push --translate` also write `i1n.d.ts` and may edit `tsconfig.json` or `jsconfig.json` (revert that edit if you use an exchange directory).
+5. **Ask before pushing**, unless their yes already covers uploading these strings: it creates keys in their i1n project.
+6. `npx -y i1n@1 push` uploads the strings. Without a terminal it does not translate: it prints the estimated cost and stops.
+7. Show the user that estimate and the target languages (the estimate does not name them), and **wait for a yes**. When a source string changes, `--translate` redoes the translations i1n made; ones written or edited by hand are kept, so check those yourself.
+8. `npx -y i1n@1 push --translate es_es,fr_fr` spends the credits without asking again. Always name the languages; `--translate` alone means all of them.
+9. If translations are still processing, `npx -y i1n@1 pull` later.
+10. Read the translated text before using it. With an exchange directory it is in `i1n-locales/es_es/`, not in the app's `es/`: copy the new and changed strings to the app's files, with your editing tool. Do not replace whole files: arrays and non-string values do not survive the round trip.
+11. Run job 1 again **on the app's own files**. After an exchange directory, the project's config points at the wrong folder: use the temporary copy and placeholder config, as for a project that has none, with `sourceLocale` as the app names it (`en`).
 
-Read the output, not only the exit code: a push that stops on a limit or a conflict can still exit `0`. On conflicts, show them and let the user choose `--strategy ours` or `--strategy theirs`. Never pass `--force` or a strategy on your own.
-
-`i1n add-language` needs an interactive terminal: ask the user to run it, or to add the language in the dashboard.
+Read the output, not only the exit code: a push that stops on a limit or a conflict can still exit `0`. A warning that translations were ignored for the plan's language limit also appears for a language that was never activated (step 2). On conflicts, show them and let the user choose `--strategy ours` or `--strategy theirs`. Never pass `--force` or a strategy on your own.
