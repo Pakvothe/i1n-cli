@@ -280,6 +280,8 @@ The MCP `i1n_push` tool runs the same diff but defaults to **abort on conflict**
 | **Apple Strings** | iOS / macOS                  | `Localizable.strings` |
 | **TypeScript**    | Type-safe JSON               | `locales/en.ts`       |
 
+Nested JSON also reads one file per language (`messages/en.json`, the next-intl quick start layout) when the folder has no language subfolders. Each top-level object is a namespace; loose strings go under `common`.
+
 **Android plurals and arrays:** each `<plurals>` item is synced as its own key (`msgs_one`, `msgs_other`) and written back as `<plurals>`, as long as one of your local `strings.xml` files declares it. Arrays (`<string-array>`, `<integer-array>`, `<array>`) are not synced or translated: `i1n pull` leaves them as they are in each file.
 
 ---

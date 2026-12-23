@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The CLI runs on Node.js 18 and 20 again. Every command that talks to the server failed there with "native WebSocket not found", and `init` reported it as "Invalid API key". It no longer depends on `@supabase/supabase-js`.
+- `i1n init` says "Invalid API key" only when the server rejects the request; if it can't be reached, it says so.
+- `i1n init` without a terminal explains that it needs one instead of printing a stack trace. It still exits 1.
+- next-intl with one file per language (`messages/en.json`): `push` and `check` read the keys and `pull` writes them back. Before, `init` detected it and `push` answered "No translation keys found".
+- With `sourceLocale` set to `en` (or `en-US`), the generated `i1n.d.ts` includes the variables of each text. Before, `t()` rejected them.
 - `i1n init`: choosing "I don't have an API key" now shows the sign-up link and the steps to get one, and lets you paste the key right there. Before, it ended and you had to run `init` again. With a key or an existing config, nothing changes.
 - README: links to i1n.ai and sign-up carry `utm_source=github_npm`, and the Enterprise row matches the pricing page.
 - `i1n check` runs in CI without `i1n.config.json`: pass `--locales-dir`, `--format` and `--source`. Before, it failed on a clean checkout, because `i1n init` gitignores that file.

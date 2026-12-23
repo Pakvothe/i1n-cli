@@ -51,293 +51,314 @@ const FORMAT_LABELS: Record<Format, string> = {
 export const initCommand = new Command("init")
   .description("Set up i1n in your project")
   .action(async () => {
-    p.intro("i1n — Localization as code");
-
-    if (projectConfigExists()) {
-      const overwrite = await p.confirm({
-        message: "i1n.config.json already exists. Overwrite?",
-      });
-      if (p.isCancel(overwrite) || !overwrite) {
-        p.cancel("Cancelled.");
-        return;
-      }
+    try {
+      await runInit();
+    } catch (err) {
+      // The first prompt throws when there's no terminal to read from
+      // (`</dev/null`, many CI runners). There are no flags to answer with.
+      if ((err as { code?: string }).code !== "ERR_TTY_INIT_FAILED") throw err;
+      p.log.error(
+        "`i1n init` asks questions, so it needs a terminal. Run it in one, once. " +
+          "In CI, `i1n check --locales-dir <dir> --format <format> --source <locale>` needs no config file.",
+      );
+      process.exit(1);
     }
+  });
 
-    // 1. Ask for API key + validate (retry loop with clean prompt on failure)
-    let apiKey: string;
-    let validateResult;
-    while (true) {
-      const option = await p.select({
-        message: "Connect to i1n",
-        options: [
-          { value: "paste", label: "Paste API key", hint: "Recommended" },
-          { value: "none", label: "I don't have an API key" },
-        ],
-      });
+async function runInit(): Promise<void> {
+  p.intro("i1n — Localization as code");
 
-      if (p.isCancel(option)) {
-        p.cancel("Cancelled.");
-        return;
-      }
-
-      const hasNoKey = option === "none";
-      if (hasNoKey) {
-        p.note(NO_KEY_HELP, "How to get your API key");
-      }
-
-      const input = await p.text({
-        message: hasNoKey
-          ? "Paste your API key here, or press Enter to finish for now"
-          : "Paste your API key (from your i1n dashboard)",
-        placeholder: "i1n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-      });
-
-      if (p.isCancel(input)) {
-        p.cancel("Cancelled.");
-        return;
-      }
-
-      if (hasNoKey && !input) {
-        p.outro("Run `i1n init` again once you have your key.");
-        return;
-      }
-
-      if (!API_KEY_REGEX.test(input)) {
-        p.log.warn(
-          "Invalid API key format. Should start with 'i1n_' followed by 32 characters.",
-        );
-        continue;
-      }
-
-      const spinner = p.spinner();
-      spinner.start("Validating API key...");
-
-      try {
-        validateResult = await callCliSync("validate", {}, input);
-        spinner.stop(`Connected to "${validateResult.org_name}"`);
-        apiKey = input;
-        break;
-      } catch {
-        spinner.stop("Invalid API key. Please check your key and try again.");
-      }
+  if (projectConfigExists()) {
+    const overwrite = await p.confirm({
+      message: "i1n.config.json already exists. Overwrite?",
+    });
+    if (p.isCancel(overwrite) || !overwrite) {
+      p.cancel("Cancelled.");
+      return;
     }
+  }
 
-    // 3. Select project
-    const projects = validateResult.projects;
+  // 1. Ask for API key + validate (retry loop with clean prompt on failure)
+  let apiKey: string;
+  let validateResult;
+  while (true) {
+    const option = await p.select({
+      message: "Connect to i1n",
+      options: [
+        { value: "paste", label: "Paste API key", hint: "Recommended" },
+        { value: "none", label: "I don't have an API key" },
+      ],
+    });
 
-    if (projects.length === 0) {
-      p.log.error("No projects found in this organization.");
+    if (p.isCancel(option)) {
+      p.cancel("Cancelled.");
       return;
     }
 
-    let projectId: string;
-    let projectLanguages: string[] = [];
-
-    // Filter to find if there are any unlocked projects
-    const unlockedProjects = projects.filter((p) => !p.is_locked);
-
-    if (projects.length === 1) {
-      if (projects[0].is_locked) {
-        p.log.warn(
-          `Project "${projects[0].name}" is locked (Read-Only) due to plan limits.`,
-        );
-        p.log.info(
-          "You will only be able to pull translations, not push new ones.",
-        );
-      }
-      projectId = projects[0].id;
-      projectLanguages = projects[0].used_languages ?? [];
-      p.log.info(`Project: ${projects[0].name}`);
-    } else {
-      const selected = await p.select({
-        message: "Select a project",
-        options: projects.map((proj) => ({
-          value: proj.id,
-          label: proj.is_locked
-            ? `${proj.name} (locked - upgrade your plan)`
-            : proj.name,
-          hint: proj.is_locked ? "Read-Only" : undefined,
-        })),
-      });
-
-      if (p.isCancel(selected)) {
-        p.cancel("Cancelled.");
-        return;
-      }
-
-      const selectedProj = projects.find((proj) => proj.id === selected);
-      if (selectedProj?.is_locked) {
-        p.log.warn("This project is locked (Read-Only) due to plan limits.");
-        p.log.info(
-          "You will only be able to pull translations, not push new ones.",
-        );
-      }
-
-      projectId = selected;
-      projectLanguages = selectedProj?.used_languages ?? [];
+    const hasNoKey = option === "none";
+    if (hasNoKey) {
+      p.note(NO_KEY_HELP, "How to get your API key");
     }
 
-    // 4. Detect or manually configure format/locales
-    const detection = detect(process.cwd());
+    const input = await p.text({
+      message: hasNoKey
+        ? "Paste your API key here, or press Enter to finish for now"
+        : "Paste your API key (from your i1n dashboard)",
+      placeholder: "i1n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    });
 
-    let framework: Framework;
-    let format: Format;
-    let localesDir: string;
-    let sourceLocale: string;
+    if (p.isCancel(input)) {
+      p.cancel("Cancelled.");
+      return;
+    }
 
-    if (detection) {
-      p.log.info(`Detected: ${detection.framework}`);
-      p.log.info(`Locales: ${detection.localesDir}`);
-      p.log.info(`Format: ${detection.format}`);
-      p.log.info(`Source language: ${detection.sourceLocale}`);
+    if (hasNoKey && !input) {
+      p.outro("Run `i1n init` again once you have your key.");
+      return;
+    }
 
-      const parser = getParser(detection.format);
-      const result = parser.read(detection.localesDir, detection.sourceLocale);
+    if (!API_KEY_REGEX.test(input)) {
+      p.log.warn(
+        "Invalid API key format. Should start with 'i1n_' followed by 32 characters.",
+      );
+      continue;
+    }
 
-      if (result.warnings.length > 0) {
-        for (const w of result.warnings) {
-          p.log.warn(`${path.relative(process.cwd(), w.file)}: ${w.message}`);
-        }
+    const spinner = p.spinner();
+    spinner.start("Validating API key...");
+
+    try {
+      validateResult = await callCliSync("validate", {}, input);
+      spinner.stop(`Connected to "${validateResult.org_name}"`);
+      apiKey = input;
+      break;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Only a response from the server says anything about the key
+      spinner.stop(
+        message.includes("non-2xx")
+          ? "Invalid API key. Please check your key and try again."
+          : `Could not validate the key: ${message}`,
+      );
+    }
+  }
+
+  // 3. Select project
+  const projects = validateResult.projects;
+
+  if (projects.length === 0) {
+    p.log.error("No projects found in this organization.");
+    return;
+  }
+
+  let projectId: string;
+  let projectLanguages: string[] = [];
+
+  // Filter to find if there are any unlocked projects
+  const unlockedProjects = projects.filter((p) => !p.is_locked);
+
+  if (projects.length === 1) {
+    if (projects[0].is_locked) {
+      p.log.warn(
+        `Project "${projects[0].name}" is locked (Read-Only) due to plan limits.`,
+      );
+      p.log.info(
+        "You will only be able to pull translations, not push new ones.",
+      );
+    }
+    projectId = projects[0].id;
+    projectLanguages = projects[0].used_languages ?? [];
+    p.log.info(`Project: ${projects[0].name}`);
+  } else {
+    const selected = await p.select({
+      message: "Select a project",
+      options: projects.map((proj) => ({
+        value: proj.id,
+        label: proj.is_locked
+          ? `${proj.name} (locked - upgrade your plan)`
+          : proj.name,
+        hint: proj.is_locked ? "Read-Only" : undefined,
+      })),
+    });
+
+    if (p.isCancel(selected)) {
+      p.cancel("Cancelled.");
+      return;
+    }
+
+    const selectedProj = projects.find((proj) => proj.id === selected);
+    if (selectedProj?.is_locked) {
+      p.log.warn("This project is locked (Read-Only) due to plan limits.");
+      p.log.info(
+        "You will only be able to pull translations, not push new ones.",
+      );
+    }
+
+    projectId = selected;
+    projectLanguages = selectedProj?.used_languages ?? [];
+  }
+
+  // 4. Detect or manually configure format/locales
+  const detection = detect(process.cwd());
+
+  let framework: Framework;
+  let format: Format;
+  let localesDir: string;
+  let sourceLocale: string;
+
+  if (detection) {
+    p.log.info(`Detected: ${detection.framework}`);
+    p.log.info(`Locales: ${detection.localesDir}`);
+    p.log.info(`Format: ${detection.format}`);
+    p.log.info(`Source language: ${detection.sourceLocale}`);
+
+    const parser = getParser(detection.format);
+    const result = parser.read(detection.localesDir, detection.sourceLocale);
+
+    if (result.warnings.length > 0) {
+      for (const w of result.warnings) {
+        p.log.warn(`${path.relative(process.cwd(), w.file)}: ${w.message}`);
       }
+    }
 
-      if (result.wordings.length > 0) {
-        const namespaces = new Set(result.wordings.map((w) => w.namespace));
-        p.log.info(
-          `Found ${result.wordings.length} keys across ${namespaces.size} namespace(s)`,
-        );
-      }
+    if (result.wordings.length > 0) {
+      const namespaces = new Set(result.wordings.map((w) => w.namespace));
+      p.log.info(
+        `Found ${result.wordings.length} keys across ${namespaces.size} namespace(s)`,
+      );
+    }
 
-      const confirm = await p.confirm({
-        message: "Use detected settings?",
-      });
+    const confirm = await p.confirm({
+      message: "Use detected settings?",
+    });
 
-      if (p.isCancel(confirm)) {
-        p.cancel("Cancelled.");
-        return;
-      }
+    if (p.isCancel(confirm)) {
+      p.cancel("Cancelled.");
+      return;
+    }
 
-      if (confirm) {
-        framework = detection.framework;
-        format = detection.format;
-        localesDir = detection.localesDir;
-        sourceLocale = detection.sourceLocale;
-      } else {
-        const manual = await manualSetup(detection, projectLanguages);
-        if (!manual) return;
-        ({ framework, format, localesDir, sourceLocale } = manual);
-      }
+    if (confirm) {
+      framework = detection.framework;
+      format = detection.format;
+      localesDir = detection.localesDir;
+      sourceLocale = detection.sourceLocale;
     } else {
-      p.log.warn("Could not auto-detect your i18n setup.");
-      p.log.info("You can specify your locale directory and format manually.");
-      const manual = await manualSetup(null, projectLanguages);
+      const manual = await manualSetup(detection, projectLanguages);
       if (!manual) return;
       ({ framework, format, localesDir, sourceLocale } = manual);
     }
+  } else {
+    p.log.warn("Could not auto-detect your i18n setup.");
+    p.log.info("You can specify your locale directory and format manually.");
+    const manual = await manualSetup(null, projectLanguages);
+    if (!manual) return;
+    ({ framework, format, localesDir, sourceLocale } = manual);
+  }
 
-    // 5. Create locales dir if needed
-    if (!fs.existsSync(localesDir)) {
-      const create = await p.confirm({
-        message: `Directory "${localesDir}" doesn't exist. Create it?`,
-      });
-      if (p.isCancel(create)) {
-        p.cancel("Cancelled.");
-        return;
-      }
-      if (create) {
-        fs.mkdirSync(localesDir, { recursive: true });
-        p.log.success(`Created ${localesDir}/`);
-      }
-    }
-
-    // 6. Write config and ensure gitignore
-    writeProjectConfig({
-      apiKey,
-      projectId,
-      localesDir,
-      sourceLocale,
-      format,
-      framework,
+  // 5. Create locales dir if needed
+  if (!fs.existsSync(localesDir)) {
+    const create = await p.confirm({
+      message: `Directory "${localesDir}" doesn't exist. Create it?`,
     });
+    if (p.isCancel(create)) {
+      p.cancel("Cancelled.");
+      return;
+    }
+    if (create) {
+      fs.mkdirSync(localesDir, { recursive: true });
+      p.log.success(`Created ${localesDir}/`);
+    }
+  }
 
-    ensureGitignore();
+  // 6. Write config and ensure gitignore
+  writeProjectConfig({
+    apiKey,
+    projectId,
+    localesDir,
+    sourceLocale,
+    format,
+    framework,
+  });
 
-    p.log.success("Config saved to i1n.config.json");
-    p.log.info("Added i1n.config.json to .gitignore");
+  ensureGitignore();
 
-    // 7. Offer to pull existing translations
-    const config: I1nProjectConfig = {
+  p.log.success("Config saved to i1n.config.json");
+  p.log.info("Added i1n.config.json to .gitignore");
+
+  // 7. Offer to pull existing translations
+  const config: I1nProjectConfig = {
+    apiKey,
+    projectId,
+    localesDir,
+    sourceLocale,
+    format,
+    framework,
+  };
+
+  const checkSpinner = p.spinner();
+  checkSpinner.start("Checking for existing translations...");
+
+  try {
+    const preview = await callCliSync(
+      "pull",
+      { project_id: projectId },
       apiKey,
-      projectId,
-      localesDir,
-      sourceLocale,
-      format,
-      framework,
-    };
-
-    const checkSpinner = p.spinner();
-    checkSpinner.start("Checking for existing translations...");
-
-    try {
-      const preview = await callCliSync(
-        "pull",
-        { project_id: projectId },
-        apiKey,
+    );
+    if (preview.wordings.length > 0) {
+      checkSpinner.stop(
+        `${preview.wordings.length} keys in ${preview.languages.length} languages available`,
       );
-      if (preview.wordings.length > 0) {
-        checkSpinner.stop(
-          `${preview.wordings.length} keys in ${preview.languages.length} languages available`,
+
+      const doPull = await p.confirm({
+        message: "Pull translations now?",
+      });
+
+      if (!p.isCancel(doPull) && doPull) {
+        const pullSpinner = p.spinner();
+        pullSpinner.start("Pulling translations...");
+        const pullResult = await executePull(config);
+        pullSpinner.stop(
+          `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
         );
-
-        const doPull = await p.confirm({
-          message: "Pull translations now?",
-        });
-
-        if (!p.isCancel(doPull) && doPull) {
-          const pullSpinner = p.spinner();
-          pullSpinner.start("Pulling translations...");
-          const pullResult = await executePull(config);
-          pullSpinner.stop(
-            `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
-          );
-        }
-      } else {
-        checkSpinner.stop("No translations found yet");
-      }
-    } catch {
-      checkSpinner.stop("Could not check for translations");
-    }
-
-    // 8. AI assistant rules (optional)
-    const setupAI = await p.confirm({
-      message: "Set up AI assistant rules for i1n?",
-    });
-
-    if (!p.isCancel(setupAI) && setupAI) {
-      const tone = await fetchToneSettings(projectId, apiKey);
-      const tools = await promptAITools();
-      if (tools) {
-        const written = writeAIConfigs(
-          tools,
-          {
-            apiKey,
-            projectId,
-            localesDir,
-            sourceLocale,
-            format,
-            framework,
-          },
-          tone ?? undefined,
-        );
-        for (const file of written) {
-          p.log.success(`Created ${file}`);
-        }
       }
     } else {
-      p.log.info("Run `i1n setup-ai` anytime to configure AI rules.");
+      checkSpinner.stop("No translations found yet");
     }
+  } catch {
+    checkSpinner.stop("Could not check for translations");
+  }
 
-    p.outro("Run `i1n push` to sync your translations.");
+  // 8. AI assistant rules (optional)
+  const setupAI = await p.confirm({
+    message: "Set up AI assistant rules for i1n?",
   });
+
+  if (!p.isCancel(setupAI) && setupAI) {
+    const tone = await fetchToneSettings(projectId, apiKey);
+    const tools = await promptAITools();
+    if (tools) {
+      const written = writeAIConfigs(
+        tools,
+        {
+          apiKey,
+          projectId,
+          localesDir,
+          sourceLocale,
+          format,
+          framework,
+        },
+        tone ?? undefined,
+      );
+      for (const file of written) {
+        p.log.success(`Created ${file}`);
+      }
+    }
+  } else {
+    p.log.info("Run `i1n setup-ai` anytime to configure AI rules.");
+  }
+
+  p.outro("Run `i1n push` to sync your translations.");
+}
 
 interface ManualConfig {
   framework: Framework;

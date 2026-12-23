@@ -8,6 +8,7 @@ import type {
   Wording,
 } from "../shared/types.js";
 import { flattenObject, unflattenObject, safePathSegment } from "./utils.js";
+import { readSingleFiles, singleFileLocales, writeSingleFiles } from "./single-file.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
 
@@ -25,7 +26,7 @@ export const jsonNestedParser: I1nParser = {
       (e) => e.isDirectory() && LOCALE_PATTERN.test(e.name),
     );
 
-    if (localeDirs.length === 0) return { wordings: [], warnings };
+    if (localeDirs.length === 0) return readSingleFiles(fullDir, singleFileLocales(fullDir));
 
     const wordingMap = new Map<string, Wording>();
 
@@ -90,6 +91,11 @@ export const jsonNestedParser: I1nParser = {
 
   write(localesDir: string, wordings: Wording[], languages: Language[]): void {
     const fullDir = path.resolve(localesDir);
+
+    if (singleFileLocales(fullDir).length > 0) {
+      writeSingleFiles(fullDir, wordings, languages);
+      return;
+    }
 
     const grouped = new Map<string, Map<string, Record<string, string>>>();
 
