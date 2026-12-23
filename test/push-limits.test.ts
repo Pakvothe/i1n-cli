@@ -46,7 +46,7 @@ beforeAll(async () => {
             wordings: { used: wordingUsed, limit: wordingLimit },
             credits: { used: 0, limit: 100 },
             languages: { active: ["en_us", "es_ar"], used: ["en_us", "es_ar"], limit: 5, remaining_slots: remainingSlots },
-            supported_codes: ["en_us", "es_ar", "ja_jp"],
+            supported_codes: ["en_us", "es_es", "es_ar", "ja_jp"],
             available_languages: [],
           });
         case "pull":
@@ -233,6 +233,22 @@ describe("wording limit", () => {
       expect(await mcpPush()).toContain("Wording limit reached");
       await mcpTranslate();
       expect(read(file)).toContain("Edited");
+    });
+  }
+
+  // Flutter's `app_es.arb` reads as `es`, the server calls it `es_es`
+  for (const [refusal, file] of [["refused", "app_es.arb"], ["refused", "app_en.arb"]]) {
+    test(`an edit ${refusal} by the server survives the automatic pull (arb, ${file})`, async () => {
+      config("arb");
+      write("app_en.arb", { "@@locale": "en", one: "One" });
+      write("app_es.arb", { "@@locale": "es", one: "Uno" });
+      remote = [wording("l10n", "one", { en_us: "One", es_es: "Uno" })];
+      await mcpPush();
+      write(file, { "@@locale": file === "app_es.arb" ? "es" : "en", one: "Edited" });
+      pushWarning = "Wording limit reached";
+      expect(await mcpPush()).toContain("Wording limit reached");
+      await mcpTranslate();
+      expect(json(file).one).toBe("Edited");
     });
   }
 

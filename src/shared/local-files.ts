@@ -3,6 +3,7 @@
  * Parsers rewrite whole files, so whatever isn't passed to `write` is gone.
  */
 import { getParser } from "../parsers/index.js";
+import { fullCode, languageOf } from "../parsers/native-locales.js";
 import type { PushStateV2, ServerOnlyChange } from "./push-state.js";
 import type { Format, ParseWarning, Wording } from "./types.js";
 
@@ -160,9 +161,17 @@ export function withUnsyncedTexts(
     }
   }
 
+  // `app_es.arb` reads as `es`: compare it as the variant that is written to it
+  const serverCode = (code: string) => {
+    if (format !== "arb" || code.includes("_")) return code;
+    if (languages.includes(fullCode(code))) return fullCode(code);
+    return languages.filter((c) => languageOf(c) === code).sort()[0] ?? code;
+  };
+
   for (const local of localWordings) {
     const id = fileKey(format, local.namespace, local.key);
-    for (const [lang, value] of Object.entries(local.value_json)) {
+    for (const [code, value] of Object.entries(local.value_json)) {
+      const lang = serverCode(code);
       const remote = server.get(id);
       const current = remote?.value_json[lang];
       const base = synced.get(`${lang} ${id}`);
