@@ -369,7 +369,7 @@ export const addLanguageCommand = new Command("add-language")
       pullSpinner.start("Pulling updated translations...");
 
       try {
-        const pullResult = await executePull(config);
+        const pullResult = await executePull(config, { keepUnsynced: true });
         pullSpinner.stop(
           `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
         );

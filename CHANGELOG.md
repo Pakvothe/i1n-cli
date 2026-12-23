@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: pushing over a plan limit could erase texts from your local files. The MCP `i1n_push` dropped the keys over the wording limit and then rewrote the files without them. The pull that runs on its own after `push --translate`, `add-language`, `i1n_translate` and `i1n_extract_and_translate` now keeps local texts and edits the server never received. Texts deleted in i1n are still removed, and `i1n pull` and `i1n_pull` work as before.
+- Fixed: with `yaml` and `arb`, a `push` that brought a change from the server could rewrite the file with only that namespace.
+- `i1n_push` no longer rewrites local files when one of them can't be read, as `i1n push` already did.
 - `i1n push --translate` and the MCP tools `i1n_translate` and `i1n_extract_and_translate` now warn about each requested language that won't be translated because the project doesn't have it (or it's over the plan's limit), and suggest the closest code. Before, it was skipped without a word. Valid codes and exit codes don't change.
 - `i1n init`: choosing "I don't have an API key" now shows the sign-up link and the steps to get one, and lets you paste the key right there. Before, it ended and you had to run `init` again. With a key or an existing config, nothing changes.
 - README: links to i1n.ai and sign-up carry `utm_source=github_npm`, and the Enterprise row matches the pricing page.

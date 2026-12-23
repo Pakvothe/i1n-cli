@@ -88,7 +88,7 @@ export async function handleExtractAndTranslate({
   if (estimate.estimated_cost === 0) {
     messages.push("All translations are already up to date.");
     try {
-      const pullResult = await executePull(config);
+      const pullResult = await executePull(config, { keepUnsynced: true });
       messages.push(
         `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
       );
@@ -152,7 +152,7 @@ export async function handleExtractAndTranslate({
 
   // Auto-pull
   try {
-    const pullResult = await executePull(config);
+    const pullResult = await executePull(config, { keepUnsynced: true });
     messages.push(
       `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
     );

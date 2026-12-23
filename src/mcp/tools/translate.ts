@@ -88,7 +88,7 @@ export async function handleTranslate({ languages }: { languages: string }) {
 
   // Auto-pull (even on timeout — will get whatever is done so far)
   try {
-    const pullResult = await executePull(config);
+    const pullResult = await executePull(config, { keepUnsynced: true });
     messages.push(
       `Pulled ${pullResult.wordings} keys across ${pullResult.languages} languages. TypeScript types updated.`,
     );
