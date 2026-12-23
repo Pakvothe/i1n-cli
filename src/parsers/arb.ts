@@ -117,10 +117,19 @@ export const arbParser: I1nParser = {
       let targets = groupByLanguage(matching.map((f) => ({ ...f, code: lang.code })))[0] ?? [];
 
       if (targets.length === 0) {
-        const tag = oldNames ? lang.code : wanted === owner ? language : flutterTag(wanted);
+        let tag = oldNames ? lang.code : wanted === owner ? language : flutterTag(wanted);
+        // `app_es.arb` already holds `es_ar`: a later `es_es` gets its own file
+        if (files.some((f) => sameName(f.name, `app_${tag}.arb`))) tag = flutterTag(wanted);
         const name = `app_${safePathSegment(tag)}.arb`;
         const broken = warnings.find((w) => path.basename(w.file) === name);
         if (broken) throw new Error(`${name}: ${broken.message}. Fix it and run again.`);
+        const taken = files.find((f) => sameName(f.name, name));
+        if (taken) {
+          throw new Error(
+            `${taken.name} holds ${taken.code}, so ${wanted} can't be written to it. ` +
+              "Fix its @@locale or rename it, then run again.",
+          );
+        }
         targets = [{ name, content: { "@@locale": tag }, code: lang.code }];
       }
 
@@ -207,7 +216,8 @@ function loadFiles(
       continue;
     }
 
-    let code = locale;
+    // Flutter spells it `es_AR`, i1n `es_ar`
+    let code = locale.replace(/-/g, "_").toLowerCase();
     if (typeof content[CODE_KEY] === "string") code = content[CODE_KEY];
     // `app_en.arb` in a project whose source is `en_us` or `en_gb`
     else if (!/[_-]/.test(locale) && languageOf(sourceLocale) === languageOf(locale)) {
@@ -247,6 +257,11 @@ function bareOwner(language: string, codes: Set<string>, sourceLocale: string): 
 function flutterTag(code: string): string {
   const [language, region] = code.split("_");
   return region ? `${language}_${region.toUpperCase()}` : language;
+}
+
+/** macOS and Windows see `app_es_es.arb` and `app_es_ES.arb` as one file. */
+function sameName(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
 }
 
 function tagOf(filename: string): string | null {

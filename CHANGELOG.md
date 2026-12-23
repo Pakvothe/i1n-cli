@@ -10,7 +10,7 @@ Like `abort`, but exits with code 1 on a conflict, so a CI job fails. `abort` an
 
 Only `arb` projects are affected. The keys stored on the server don't change.
 
-- New files are named as Flutter expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of a language. Earlier versions wrote `app_es_ar.arb`, which `gen-l10n` rejects. `app_es.arb` holds your source locale's variant, else the only variant, else the default one (`es_es`).
+- New files are named as Flutter expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of a language. Earlier versions wrote `app_es_ar.arb`, which `gen-l10n` rejects. `app_es.arb` holds your source locale's variant, else the only variant, else the default one (`es_es`). An `app_es.arb` that already holds another variant keeps it, and the new one gets its own file, such as `app_es_ES.arb`.
 - Existing files keep their names and are updated in place, so placeholders and other metadata in your `app_en.arb` stay. A project with only 1.x names keeps that convention.
 - `pull` no longer drops keys you haven't pushed yet from ARB files. It removes a key only when it was deleted on the server.
 - If you have `app_en.arb` and also files such as `app_en_us.arb`, `pull` lists them. If nothing else reads them: run `i1n push`, delete them, then run `i1n pull`.

@@ -65,6 +65,36 @@ describe("ARB names for flutter gen-l10n", () => {
     expect(read.value_json).toEqual({ en: "A", es_ar: "Che" });
   });
 
+  test.each([
+    ["es_ar", "es_es", "app_es.arb", "app_es_ES.arb"],
+    ["pt_br", "pt_pt", "app_pt.arb", "app_pt_PT.arb"],
+  ])("adding a variant after %s keeps it and its unpushed keys (%s)", (first, second, base, regional) => {
+    for (const order of [[first, second], [second, first]]) {
+      for (const name of files()) fs.rmSync(path.join(dir, name));
+      put("app_en.arb", { "@@locale": "en", a: "A" });
+      write([word("a", { en_us: "A", [first]: "first" })], ["en_us", first]);
+      put(base, { ...get(base), unpushed: "New" });
+
+      const both = [word("a", { en_us: "A", [first]: "first", [second]: "second" })];
+      write(both, ["en_us", ...order]);
+      write(both, ["en_us", ...order]);
+
+      expect(files()).toEqual(["app_en.arb", base, regional].sort());
+      expect(get(base)).toMatchObject({ "@@x-i1n-locale": first, a: "first", unpushed: "New" });
+      expect(get(regional).a).toBe("second");
+      const read = arbParser.read(dir, "en").wordings.find((w) => w.key === "a");
+      expect(read?.value_json).toEqual({ en: "A", [first]: "first", [second]: "second" });
+    }
+  });
+
+  test("does not overwrite a file whose @@locale contradicts its name", () => {
+    put("app_en_us.arb", { "@@locale": "en_us", a: "A" });
+    put("app_es_ar.arb", { "@@locale": "es", a: "keep" });
+
+    expect(() => write([word("a", { es_ar: "Che" })], ["es_ar"], "en_us")).toThrow("app_es_ar.arb");
+    expect(get("app_es_ar.arb").a).toBe("keep");
+  });
+
   test("a project with only 1.x names keeps them, also for new languages", () => {
     put("app_en_us.arb", { "@@locale": "en_us", a: "A" });
     put("app_es_es.arb", { "@@locale": "es_es", a: "viejo" });
