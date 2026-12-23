@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+- GitHub Action: run `i1n check` on pull requests with annotations and a job summary, without an account or API key.
 - Fixed: with `typescript`, a text with an apostrophe (`Don't`), written by `i1n pull` or by hand, made the file unreadable, so `push` skipped it. Texts with `word:` or `, }` inside are no longer altered when read. The file is still read as data, never run.
 - With `nested-json` and `typescript`, lists aren't synced, and a rewrite of the file removed them without a word. Now each one is named in a warning, and while a file has one, the automatic pull and the write-back of `push` leave your local files alone. `i1n pull` still removes them, and the messages about skipped files say to copy the lists first. `check` counts them as warnings, so its exit code doesn't change.
+- MCP: without `i1n.config.json`, the tools and the `i1n://project` resource now say what the person has to do (with a sign-up link) and what works without an account. An invalid config names the field. `i1n_setup_bridge` adds `signupUrl` and `nextSteps`.
+- MCP: every tool declares `title`, `readOnlyHint` and `openWorldHint` (plus `destructiveHint` when it writes), and its description says whether it writes files or spends credits. Names, parameters and existing response fields don't change.
+- MCP: a rejected request now includes the server's reason (for example `Invalid API key`).
+- MCP: the server reports the package version instead of `1.0.0`. `setup-ai` and the README install it with `npx -y i1n mcp`.
 - Fixed: pushing over a plan limit could erase texts from your local files. The MCP `i1n_push` dropped the keys over the wording limit and then rewrote the files without them. The pull that runs on its own after `push --translate`, `add-language`, `i1n_translate` and `i1n_extract_and_translate` now keeps local texts and edits the server never received. If a local file can't be fully read, that automatic pull now writes nothing and names the file, instead of erasing what it couldn't read. Texts deleted in i1n are still removed, and `i1n pull` and `i1n_pull` work as before.
 - Fixed: with `yaml` and `arb`, a `push` that brought a change from the server could rewrite the file with only that namespace.
 - `i1n_push` no longer rewrites local files when one of them can't be read, as `i1n push` already did.

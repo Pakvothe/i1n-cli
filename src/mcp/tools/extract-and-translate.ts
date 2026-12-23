@@ -3,6 +3,7 @@ import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
 import { LocalFilesKept } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
+import { noConfigError } from "./no-config.js";
 import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
 import { fetchUnknownTargetWarnings, MCP_ADD_HINT } from "../../shared/translate-targets.js";
 import type { Wording } from "../../shared/types.js";
@@ -16,7 +17,7 @@ export async function handleExtractAndTranslate({
 }) {
   const config = readProjectConfig();
   if (!config) {
-    return error("No i1n.config.json found. Run `i1n init` first.");
+    return noConfigError();
   }
 
   if (!strings || strings.length === 0) {

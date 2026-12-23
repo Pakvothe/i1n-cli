@@ -185,7 +185,7 @@ Starts a [Model Context Protocol](https://modelcontextprotocol.io) server that l
 
 ```bash
 # Add to Claude Code
-claude mcp add i1n -- npx i1n mcp
+claude mcp add i1n -- npx -y i1n mcp
 
 # Or add to .mcp.json / cursor config
 ```
@@ -195,7 +195,7 @@ claude mcp add i1n -- npx i1n mcp
   "mcpServers": {
     "i1n": {
       "command": "npx",
-      "args": ["i1n", "mcp"]
+      "args": ["-y", "i1n", "mcp"]
     }
   }
 }

@@ -17,6 +17,7 @@ import {
 import { normalizeWordingLanguages } from "../../shared/languages.js";
 import { skippedWriteMessage, writeServerChanges } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
+import { noConfigError } from "./no-config.js";
 import type {
   PullResponse,
   PushConflict,
@@ -41,7 +42,7 @@ import type {
 export async function handlePush() {
   const config = readProjectConfig();
   if (!config) {
-    return error("No i1n.config.json found. Run `i1n init` first.");
+    return noConfigError();
   }
 
   const localesPath = path.resolve(config.localesDir);
