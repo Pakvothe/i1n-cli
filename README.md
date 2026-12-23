@@ -24,7 +24,7 @@ This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://
 2. **Push:** keys go to i1n with a three-way diff, so dashboard edits are preserved.
 3. **Translate:** AI translation into 182 languages, with placeholder protection, brand voice and terminology rules.
 4. **Pull:** locale files plus generated TypeScript types land back in the repo.
-5. **Check:** `npx i1n check --min-coverage 95` in CI catches drift before it ships.
+5. **Check:** `i1n check` in [CI](#-i1n-check) catches drift before it ships.
 
 Works with your current library through Bridge Mode (i18next, next-intl, vue-i18n, react-intl). Formats: JSON, ARB, Android XML, iOS .strings, YAML.
 
@@ -113,13 +113,38 @@ i1n pull
 - Understands ICU `plural`, `selectordinal` and `select`: each language can use its own plural categories, while arguments, select keys, `=N` values, `#` and the variables inside each branch must survive translation.
 - `--min-coverage 95` fails the build when translation coverage drops below your threshold.
 - `--json` for tooling. Exit codes: `0` clean, `1` errors found, `2` config problem.
-- 100% offline — no API calls, no secrets needed in CI.
+- Offline by default — no API calls, no API key, no project ID. Only [`--terminology`](#fail-on-terminology-violations) needs them.
+
+`i1n init` adds `i1n.config.json` to `.gitignore` because it holds your API key, so a CI checkout doesn't have it. Pass the three settings `check` needs as options:
 
 ```yaml
 # .github/workflows/ci.yml
+- uses: actions/checkout@v4
+- uses: actions/setup-node@v4
+  with:
+    node-version: 22
 - name: Validate translations
-  run: npx i1n check --min-coverage 95
+  run: npx i1n check --locales-dir locales --format nested-json --source en --min-coverage 95
 ```
+
+| Option | What to pass |
+| --- | --- |
+| `--locales-dir` | The folder with your locale files |
+| `--format` | `nested-json`, `flat-json`, `arb`, `yaml`, `android-xml`, `apple-strings` or `typescript` |
+| `--source` | Your source language, spelled as your files name it (`en`, `en_us`) |
+
+Where `i1n.config.json` exists, `check` reads it and you need no options. An option you pass wins over the file.
+
+#### Fail on terminology violations
+
+`i1n check --terminology` also asks i1n for the texts it has flagged for breaking a terminology rule, lists each key, language and term, and exits `1` if there are any. It needs network access and your project's complete `i1n.config.json`, **API key included**. `--locales-dir`, `--format` and `--source` don't replace it, so in CI restore that file from a secret before this step. If i1n can't be asked, it exits `2` instead of passing.
+
+It reads existing flags, so know what it doesn't see:
+
+- Saving or changing a rule doesn't re-check texts that are already saved. A text is checked when it's pushed, translated or edited.
+- Rules with a "when" condition count only after the term has been judged as a violation.
+- It reports what's saved in i1n, not edits in your local files that you haven't pushed.
+- A flagged text stops counting once the term is gone from it, or the rule is removed.
 
 ### 🧠 `i1n setup-ai`
 
