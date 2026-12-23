@@ -1,0 +1,128 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { arbNotices, arbParser } from "../src/parsers/arb.js";
+import { buildNextState, writePushState } from "../src/shared/push-state.js";
+import type { Wording } from "../src/shared/types.js";
+
+let dir: string;
+beforeEach(() => (dir = fs.mkdtempSync(path.join(os.tmpdir(), "i1n-arb-"))));
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const put = (name: string, content: object) =>
+  fs.writeFileSync(path.join(dir, name), JSON.stringify(content, null, 2) + "\n");
+const get = (name: string) => JSON.parse(fs.readFileSync(path.join(dir, name), "utf-8"));
+const files = () => fs.readdirSync(dir).filter((f) => f.endsWith(".arb")).sort();
+const word = (key: string, value_json: Record<string, string>): Wording => ({
+  key,
+  namespace: "l10n",
+  value_json,
+});
+const write = (wordings: Wording[], codes: string[], source = "en", removed: Wording[] = []) =>
+  arbParser.write(dir, wordings, codes.map((code) => ({ code, name: code })), source, removed);
+
+describe("ARB names for flutter gen-l10n", () => {
+  test("updates the template in place and names new files as Flutter expects", () => {
+    const template = {
+      "@@locale": "en",
+      hello: "Hello {name}",
+      "@hello": { placeholders: { name: { type: "String" } } },
+    };
+    put("app_en.arb", template);
+
+    write(
+      [word("hello", { en_us: "Hello {name}", es_es: "Hola {name}" })],
+      ["en_us", "es_es"],
+    );
+
+    expect(files()).toEqual(["app_en.arb", "app_es.arb"]);
+    expect(get("app_en.arb")).toEqual(template);
+    expect(get("app_es.arb")).toEqual({ "@@locale": "es", hello: "Hola {name}" });
+  });
+
+  test("adds a regional file only for the second variant of a language", () => {
+    put("app_en.arb", { "@@locale": "en", a: "A" });
+
+    write(
+      [word("a", { en_us: "A", en_gb: "A gb", es_es: "A es", es_ar: "A ar" })],
+      ["en_us", "en_gb", "es_es", "es_ar"],
+    );
+
+    expect(files()).toEqual(["app_en.arb", "app_en_GB.arb", "app_es.arb", "app_es_AR.arb"]);
+    expect(get("app_es_AR.arb")["@@locale"]).toBe("es_AR");
+    expect(get("app_es.arb").a).toBe("A es");
+  });
+
+  test("a single regional language goes in the base file and reads back as itself", () => {
+    put("app_en.arb", { "@@locale": "en", a: "A" });
+
+    write([word("a", { en_us: "A", es_ar: "Che" })], ["en_us", "es_ar"]);
+
+    expect(files()).toEqual(["app_en.arb", "app_es.arb"]);
+    expect(get("app_es.arb")["@@locale"]).toBe("es");
+    const [read] = arbParser.read(dir, "en").wordings;
+    expect(read.value_json).toEqual({ en: "A", es_ar: "Che" });
+  });
+
+  test("a project with only 1.x names keeps them, also for new languages", () => {
+    put("app_en_us.arb", { "@@locale": "en_us", a: "A" });
+    put("app_es_es.arb", { "@@locale": "es_es", a: "viejo" });
+
+    write(
+      [word("a", { en_us: "A", es_es: "Hola", fr_fr: "Salut" })],
+      ["en_us", "es_es", "fr_fr"],
+      "en_us",
+    );
+
+    expect(files()).toEqual(["app_en_us.arb", "app_es_es.arb", "app_fr_fr.arb"]);
+    expect(get("app_es_es.arb")).toEqual({ "@@locale": "es_es", a: "Hola" });
+  });
+
+  test("keeps the template and the 1.x copy in step", () => {
+    put("app_en.arb", { "@@locale": "en", a: "old" });
+    put("app_en_us.arb", { "@@locale": "en_us", a: "old" });
+
+    write([word("a", { en_us: "new" })], ["en_us"]);
+
+    expect(get("app_en.arb").a).toBe("new");
+    expect(get("app_en_us.arb").a).toBe("new");
+  });
+
+  test.each([
+    ["app_en.arb", "app_en_us.arb"],
+    ["app_en_us.arb", "app_en.arb"],
+  ])("reads the edit made in %s, not the stale value in %s", (edited, stale) => {
+    put(edited, { a: "edited" });
+    put(stale, { a: "synced" });
+    writePushState(buildNextState([word("a", { en_us: "synced" })], {}), dir);
+
+    const [read] = arbParser.read(dir, "en").wordings;
+
+    expect(read.value_json).toEqual({ en: "edited" });
+  });
+
+  test("removes only what was deleted on the server, not unpushed keys", () => {
+    put("app_en.arb", { "@@locale": "en", gone: "Bye", "@gone": {}, unpushed: "New" });
+
+    write([word("a", { en_us: "A" })], ["en_us"], "en", [word("gone", { en_us: "Bye" })]);
+
+    expect(get("app_en.arb")).toEqual({ "@@locale": "en", unpushed: "New", a: "A" });
+  });
+
+  test("does not overwrite a file it could not parse", () => {
+    fs.writeFileSync(path.join(dir, "app_es.arb"), "{ broken");
+
+    expect(() => write([word("a", { es_es: "A" })], ["es_es"])).toThrow("app_es.arb");
+    expect(fs.readFileSync(path.join(dir, "app_es.arb"), "utf-8")).toBe("{ broken");
+  });
+
+  test("tells which files gen-l10n rejects", () => {
+    put("app_en.arb", {});
+    put("app_es_AR.arb", {});
+    expect(arbNotices(dir)).toEqual([]);
+
+    put("app_en_us.arb", {});
+    expect(arbNotices(dir)[0]).toContain("app_en_us.arb");
+  });
+});
