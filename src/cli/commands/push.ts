@@ -27,6 +27,7 @@ import {
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
 import { executePull } from "./pull.js";
+import { CLI_ADD_HINT, unknownTargetWarnings } from "../../shared/translate-targets.js";
 import type {
   EstimateTranslateResponse,
   ProjectLimitsResponse,
@@ -845,6 +846,13 @@ export const pushCommand = new Command("push")
     let targetLangs: string[] | undefined;
     if (typeof opts.translate === "string") {
       targetLangs = opts.translate.split(",").map((l: string) => l.trim());
+    }
+
+    // Before estimating: with no valid code the estimate is 0 and reads "up to date"
+    if (targetLangs) {
+      for (const warning of unknownTargetWarnings(targetLangs, limits, CLI_ADD_HINT)) {
+        p.log.warn(warning);
+      }
     }
 
     // Estimate translation cost
