@@ -153,6 +153,15 @@ describe("ARB names for flutter gen-l10n", () => {
     expect(arbNotices(dir, "en_us")).toEqual([]);
   });
 
+  test("a template that says en_us still loses to the 1.x copy", () => {
+    put("app_en.arb", { "@@locale": "en_us", hello: "Hello" });
+    put("app_en_us.arb", { "@@locale": "en_us", hello: "Hi" });
+
+    const [read] = arbParser.read(dir, "en_us").wordings;
+
+    expect(read.value_json).toEqual({ en_us: "Hi" });
+  });
+
   test.each([
     ["app_en.arb", "app_en_US.arb"],
     ["app_en_US.arb", "app_en.arb"],

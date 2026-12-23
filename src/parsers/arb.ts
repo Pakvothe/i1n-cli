@@ -304,7 +304,9 @@ function isOldName(filename: string): boolean {
  * `app_en_us.arb` fills an existing `app_en_US.arb`.
  */
 function isLegacyCopy(file: ArbFile): boolean {
-  return isOldName(file.name) || /^[a-z]{2,3}_[a-z]{2}$/.test(String(file.content["@@locale"]));
+  if (isOldName(file.name)) return true;
+  // `app_en.arb` is never one, whatever its `@@locale` says
+  return !isBare(file) && /^[a-z]{2,3}_[a-z]{2}$/.test(String(file.content["@@locale"]));
 }
 
 function isBare(file: ArbFile): boolean {
