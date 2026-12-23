@@ -8,6 +8,7 @@ import {
 } from "../../shared/translation-failures.js";
 import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { executePull } from "./pull.js";
+import { LocalFilesKept } from "../../shared/local-files.js";
 import type { ProjectLimitsResponse } from "../../shared/types.js";
 
 export const addLanguageCommand = new Command("add-language")
@@ -379,7 +380,9 @@ export const addLanguageCommand = new Command("add-language")
       } catch (err) {
         pullSpinner.stop("Pull failed.");
         p.log.warn(err instanceof Error ? err.message : "Could not pull translations.");
-        p.log.info("Run `i1n pull` manually to get updated translations.");
+        if (!(err instanceof LocalFilesKept)) {
+          p.log.info("Run `i1n pull` manually to get updated translations.");
+        }
       }
     } catch (err) {
       estimateSpinner.stop("Translation failed.");

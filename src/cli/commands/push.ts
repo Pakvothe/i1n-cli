@@ -12,7 +12,11 @@ import {
 } from "../../shared/translation-failures.js";
 import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { getParser } from "../../parsers/index.js";
-import { writeServerChanges } from "../../shared/local-files.js";
+import {
+  LocalFilesKept,
+  skippedWriteMessage,
+  writeServerChanges,
+} from "../../shared/local-files.js";
 import {
   buildNextState,
   diffThreeWay,
@@ -566,13 +570,11 @@ export const pushCommand = new Command("push")
 
     if (resolvedServerOnly.length > 0 && warnings.length > 0) {
       serverOnlyUnapplied = resolvedServerOnly;
-      // A locale file failed to parse, so `wordings` is an INCOMPLETE
-      // mirror of the local files. Rewriting from it would destroy the
-      // keys of the unparsed file(s). Never touch local files in that
+      // A locale file failed to parse or has lists, so `wordings` is an
+      // INCOMPLETE mirror of the local files. Rewriting from it would
+      // destroy what wasn't read. Never touch local files in that
       // state — the push itself is still safe (it never deletes).
-      p.log.warn(
-        `Skipped writing ${resolvedServerOnly.length} server-side change(s) to local files because some locale files could not be read (see warnings above). Fix them and run \`i1n pull\`.`,
-      );
+      p.log.warn(skippedWriteMessage(resolvedServerOnly.length, warnings));
     } else if (resolvedServerOnly.length > 0) {
       const soSpinner = p.spinner();
       soSpinner.start(
@@ -953,7 +955,10 @@ export const pushCommand = new Command("push")
       p.log.warn(
         err instanceof Error ? err.message : "Could not pull translations.",
       );
-      p.log.info("Run `i1n pull` manually to get updated translations.");
+      // Its message already says what to save before pulling
+      if (!(err instanceof LocalFilesKept)) {
+        p.log.info("Run `i1n pull` manually to get updated translations.");
+      }
     }
 
     p.outro("Done!");

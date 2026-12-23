@@ -4,7 +4,7 @@
  */
 import { getParser } from "../parsers/index.js";
 import type { PushStateV2, ServerOnlyChange } from "./push-state.js";
-import type { Format, Wording } from "./types.js";
+import type { Format, ParseWarning, Wording } from "./types.js";
 
 /** yaml and arb keep every namespace of a language in one file. */
 const isOneFilePerLanguage = (format: Format): boolean =>
@@ -66,9 +66,35 @@ function fileKey(format: Format, namespace: string, key: string): string {
 }
 
 /**
- * Throws when a file that a pull would rewrite can't be fully read: whatever
- * couldn't be read would be erased. Android and iOS files are edited in place,
- * so what isn't understood stays in them.
+ * What `warnings` say about the local files: some couldn't be read, or have
+ * lists (read fine, but never synced, so the advice differs).
+ */
+function causes(warnings: ParseWarning[]) {
+  const lists = warnings.some((w) => w.severity === "warning");
+  const unreadable = warnings.some((w) => w.severity !== "warning");
+  return { lists, unreadable };
+}
+
+/** Why a push didn't write the server's changes to the files, and what to do. */
+export function skippedWriteMessage(changes: number, warnings: ParseWarning[]): string {
+  const { lists, unreadable } = causes(warnings);
+  const skipped = `Skipped writing ${changes} server-side change(s) to local files because`;
+  if (!lists) {
+    return `${skipped} some locale files could not be read (see warnings). Fix them and run \`i1n pull\`.`;
+  }
+  if (!unreadable) {
+    return `${skipped} some files have lists, which i1n doesn't sync and a rewrite would remove. \`i1n pull\` removes them, so copy them first.`;
+  }
+  return `${skipped} some locale files could not be read and others have lists (see warnings). Fix the unreadable files and copy the lists before running \`i1n pull\`, which removes them.`;
+}
+
+/** An automatic pull that left the files alone, so as not to erase texts. */
+export class LocalFilesKept extends Error {}
+
+/**
+ * Throws when a file that a pull would rewrite can't be fully read, or has
+ * lists: whatever wasn't read would be erased. Android and iOS files are edited
+ * in place, so what isn't understood stays in them.
  */
 export function readRewritableTexts(
   localesDir: string,
@@ -79,9 +105,18 @@ export function readRewritableTexts(
   const inPlace = format === "android-xml" || format === "apple-strings";
   if (!inPlace && warnings.length > 0) {
     const files = warnings.map((w) => `${w.file} (${w.message})`).join("; ");
-    throw new Error(
-      `Local files were not updated, because some couldn't be fully read and rewriting them would erase texts: ${files}. ` +
-        "`i1n pull` replaces them with the server's copy, so save what you haven't pushed first.",
+    const { lists, unreadable } = causes(warnings);
+    const why = !lists
+      ? "some couldn't be fully read and rewriting them would erase texts"
+      : !unreadable
+        ? "some have lists, which i1n doesn't sync and a rewrite would remove"
+        : "some couldn't be fully read and others have lists, so rewriting them would erase both";
+    const save = lists
+      ? "so copy the lists and save what you haven't pushed first"
+      : "so save what you haven't pushed first";
+    throw new LocalFilesKept(
+      `Local files were not updated, because ${why}: ${files}. ` +
+        `\`i1n pull\` replaces them with the server's copy, ${save}.`,
     );
   }
   return wordings;

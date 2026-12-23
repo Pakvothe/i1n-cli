@@ -15,7 +15,7 @@ import {
   type ServerOnlyChange,
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
-import { writeServerChanges } from "../../shared/local-files.js";
+import { skippedWriteMessage, writeServerChanges } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
 import type {
   PullResponse,
@@ -215,6 +215,12 @@ export async function handlePush() {
     messages.push(
       "Run `i1n pull` to accept server values, or manually edit the conflicting keys to the desired final value and push again.",
     );
+    // This path returns before the parse warnings are listed
+    const lists = warnings.filter((w) => w.severity === "warning");
+    if (lists.length > 0) {
+      messages.push("Some files have lists, which `i1n pull` removes, so copy them first:");
+      for (const w of lists) messages.push(`  ${w.file}: ${w.message}`);
+    }
     messages.push("Conflicts:");
     const limit = Math.min(diff.conflicts.length, 20);
     for (let i = 0; i < limit; i++) {
@@ -235,9 +241,7 @@ export async function handlePush() {
   let serverOnlyUnapplied: ServerOnlyChange[] = [];
   if (diff.serverOnly.length > 0 && warnings.length > 0) {
     serverOnlyUnapplied = diff.serverOnly;
-    messages.push(
-      `Warning: Skipped writing ${diff.serverOnly.length} server-side change(s) to local files because some locale files could not be read. Fix them and run \`i1n pull\`.`,
-    );
+    messages.push(`Warning: ${skippedWriteMessage(diff.serverOnly.length, warnings)}`);
   } else if (diff.serverOnly.length > 0) {
     try {
       writeServerChanges(
