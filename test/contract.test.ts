@@ -376,6 +376,10 @@ describe("contract: push", () => {
       expect(readLocale(dir, "es_es").greeting).toBe("Qué tal {name}");
     }
 
+    const failed = await run(dir, "push", "--strategy", "fail");
+    expect(failed.code).toBe(1);
+    expect(pushes()).toHaveLength(0);
+
     expect((await run(dir, "push", "--strategy", "ours")).code).toBe(0);
     expect(find("shop", "greeting")!.value_json.es_es).toBe("Qué tal {name}");
   });

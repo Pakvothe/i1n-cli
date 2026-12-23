@@ -88,7 +88,7 @@ i1n pull
 **Flags:**
 
 - `--translate [langs]` — trigger AI translation after push (e.g. `--translate es,fr,ja`)
-- `--strategy <mode>` — how to handle real conflicts: `interactive` (default in TTY), `ours`, `theirs`, `abort`
+- `--strategy <mode>` — how to handle real conflicts: `interactive` (default in TTY), `ours`, `theirs`, `abort`, `fail`
 - `--force` — shorthand for `--strategy ours` (overwrite the server with your local values; destructive)
 
 ### ⬇️ `i1n pull`
@@ -222,7 +222,8 @@ For batch / CI / non-interactive environments, pass a strategy:
 ```bash
 i1n push --strategy theirs   # accept all server values, push nothing for conflicts
 i1n push --strategy ours     # local wins (alias: --force)
-i1n push --strategy abort    # exit on any conflict
+i1n push --strategy abort    # stop on any conflict (exit code 0)
+i1n push --strategy fail     # stop on any conflict and exit with code 1, so CI fails
 ```
 
 In non-TTY contexts (e.g. CI without a strategy flag), push aborts with a diff of the conflicts so you can resolve in code.

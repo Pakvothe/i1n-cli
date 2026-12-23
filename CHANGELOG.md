@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `i1n push --strategy fail`
+
+Like `abort`, but exits with code 1 on a conflict, so a CI job fails. `abort` and `push` without a strategy still exit 0.
+
 ### Flutter: ARB files that `flutter gen-l10n` can build
 
 Only `arb` projects are affected. The keys stored on the server don't change.
