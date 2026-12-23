@@ -3,6 +3,7 @@ import { callCliSync } from "../../shared/supabase.js";
 import { executePull } from "../../cli/commands/pull.js";
 import { text, error } from "./helpers.js";
 import { waitForTranslation, waitMessage } from "./wait-for-translation.js";
+import { fetchUnknownTargetWarnings, MCP_ADD_HINT } from "../../shared/translate-targets.js";
 import type { Wording } from "../../shared/types.js";
 
 export async function handleExtractAndTranslate({
@@ -62,6 +63,9 @@ export async function handleExtractAndTranslate({
       .split(",")
       .map((l) => l.trim())
       .filter(Boolean);
+    messages.push(
+      ...(await fetchUnknownTargetWarnings(targetLangs, config, MCP_ADD_HINT)),
+    );
   }
 
   // Estimate translation

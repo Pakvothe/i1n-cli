@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `i1n push --translate` and the MCP tools `i1n_translate` and `i1n_extract_and_translate` now warn about each requested language that won't be translated because the project doesn't have it (or it's over the plan's limit), and suggest the closest code. Before, it was skipped without a word. Valid codes and exit codes don't change.
 - `i1n init`: choosing "I don't have an API key" now shows the sign-up link and the steps to get one, and lets you paste the key right there. Before, it ended and you had to run `init` again. With a key or an existing config, nothing changes.
 - README: links to i1n.ai and sign-up carry `utm_source=github_npm`, and the Enterprise row matches the pricing page.
 - `i1n check` runs in CI without `i1n.config.json`: pass `--locales-dir`, `--format` and `--source`. Before, it failed on a clean checkout, because `i1n init` gitignores that file.
