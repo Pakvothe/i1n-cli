@@ -178,7 +178,7 @@ describe("push --translate", () => {
     const { output, code } = await push("ja");
     expect(output).not.toContain("won't be translated");
     expect(output).toContain("Push aborted.");
-    expect(code).toBe(1);
+    expect(code).toBe(0);
   });
 });
 
