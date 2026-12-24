@@ -1,5 +1,6 @@
 import { icuArgumentTypes } from "./icu.js";
 import { extractVariables } from "./variables.js";
+import { localeForCode } from "./languages.js";
 import type { Wording } from "./types.js";
 
 const PLURAL_SUFFIXES = ["_zero", "_one", "_other"] as const;
@@ -44,6 +45,10 @@ export function generateTypeDefinitions(
   wordings: Wording[],
   sourceLocale: string,
 ): string {
+  // The server's codes are full ("en_us"); the config may say "en" or "en-US"
+  const codes = [...new Set(wordings.flatMap((w) => Object.keys(w.value_json)))].sort();
+  const source = localeForCode(sourceLocale, codes) ?? sourceLocale;
+
   const sorted = [...wordings].sort((a, b) => {
     const ka = a.key.startsWith(`${a.namespace}.`)
       ? a.key
@@ -68,7 +73,7 @@ export function generateTypeDefinitions(
     if (base) {
       pluralVariantKeys.add(fullKey);
       const existing = pluralGroups.get(base) ?? new Map<string, string>();
-      const sourceText = wording.value_json[sourceLocale] ?? "";
+      const sourceText = wording.value_json[source] ?? "";
       for (const [v, type] of variableTypes(sourceText)) {
         if (!existing.has(v) || type !== "string") existing.set(v, type);
       }
@@ -131,7 +136,7 @@ export function generateTypeDefinitions(
     }
     emittedKeys.add(fullKey);
 
-    const sourceText = wording.value_json[sourceLocale] ?? "";
+    const sourceText = wording.value_json[source] ?? "";
     const vars = variableTypes(sourceText);
 
     if (vars.size === 0) {

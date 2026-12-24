@@ -1,0 +1,33 @@
+name: i1n check
+description: Check locale files on every pull request for missing keys and broken placeholders. No account or API key.
+author: Pakvothe
+
+inputs:
+  locales-dir:
+    description: Folder with your locale files, relative to the repository root. Leave empty to use i1n.config.json.
+    default: ""
+  format:
+    description: nested-json, flat-json, arb, yaml, android-xml, apple-strings or typescript. Leave empty to use i1n.config.json.
+    default: ""
+  source:
+    description: Source language as your files name it, for example en. Leave empty to use i1n.config.json.
+    default: ""
+  version:
+    description: Version of the i1n CLI to run.
+    default: latest
+  fail-on-error:
+    description: '"true" fails the job when check finds errors, "false" only reports them. A check that cannot run always fails.'
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: i1n check
+      shell: bash
+      env:
+        I1N_ACTION_LOCALES_DIR: ${{ inputs.locales-dir }}
+        I1N_ACTION_FORMAT: ${{ inputs.format }}
+        I1N_ACTION_SOURCE: ${{ inputs.source }}
+        I1N_ACTION_VERSION: ${{ inputs.version }}
+        I1N_ACTION_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: node "$GITHUB_ACTION_PATH/action/check.mjs"

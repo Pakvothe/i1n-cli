@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import { getActorIdentity, type ActorIdentity } from "./actor.js";
 import type {
   AddLanguageResponse,
@@ -45,13 +44,43 @@ type ActionResponseMap = {
   "add-language": AddLanguageResponse;
 };
 
-// Singleton client — reuse across all calls to avoid connection overhead
-let _client: ReturnType<typeof createClient> | null = null;
-function getClient() {
-  if (!_client) {
-    _client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+/**
+ * POST to the edge function, with the same request and error messages as
+ * `supabase.functions.invoke`. Plain `fetch` because `@supabase/supabase-js`
+ * needs a native WebSocket (Node 22) even though nothing here uses realtime.
+ */
+async function invoke(
+  body: unknown,
+  headers: Record<string, string>,
+): Promise<{ data: unknown; error: Error | null }> {
+  // `context` carries the response, as supabase-js did: `serverReason` reads it
+  const fail = (message: string, context?: Response) => ({
+    data: null,
+    error: Object.assign(new Error(message), { context }),
+  });
+  let response: Response;
+  try {
+    response = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/cli-sync`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return fail("Failed to send a request to the Edge Function");
   }
-  return _client;
+  if (response.headers.get("x-relay-error") === "true") {
+    return fail("Relay Error invoking the Edge Function", response);
+  }
+  if (!response.ok) return fail("Edge Function returned a non-2xx status code", response);
+
+  const type = (response.headers.get("Content-Type") ?? "").split(";")[0].trim();
+  const data = type === "application/json" ? await response.json() : await response.text();
+  return { data, error: null };
 }
 
 // Actor identity is resolved once per process. git config / CI env
@@ -102,12 +131,21 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
+/** The `error` field of the function's response body, when it has one. */
+async function serverReason(error: unknown): Promise<string> {
+  try {
+    const body = await (error as { context?: Response }).context?.json();
+    return typeof body?.error === "string" ? body.error : "";
+  } catch {
+    return "";
+  }
+}
+
 export async function callCliSync<T extends Action>(
   action: T,
   params: Record<string, unknown>,
   apiKey: string,
 ): Promise<ActionResponseMap[T]> {
-  const client = getClient();
   const timeoutMs = getRequestTimeoutMs();
   const actor = getCachedActor();
 
@@ -135,16 +173,18 @@ export async function callCliSync<T extends Action>(
   if (actor.source) headers["x-i1n-actor-source"] = actor.source;
 
   const { data, error } = await withTimeout(
-    client.functions.invoke("cli-sync", {
-      body: { action, params },
-      headers,
-    }),
+    invoke({ action, params }, headers),
     timeoutMs,
     action,
   );
 
   if (error) {
-    throw new Error(error.message ?? `Request failed: ${action}`);
+    // The server's reason replaces the generic message. MCP keeps both.
+    const reason = await serverReason(error);
+    const generic = error.message ?? `Request failed: ${action}`;
+    const message = !reason ? generic : _isMCP ? `${generic}: ${reason}` : reason;
+    const status = (error as { context?: Response }).context?.status;
+    throw Object.assign(new Error(message), { status });
   }
 
   return data as ActionResponseMap[T];
