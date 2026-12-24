@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { I1nParser, Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
-import { safePathSegment } from "./utils.js";
+import { safePathSegment, localeFolders, folderFor } from "./utils.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
 
@@ -104,8 +104,9 @@ export const jsonFlatParser: I1nParser = {
       }
     }
 
+    const folders = localeFolders(fullDir);
     for (const [lang, namespaces] of grouped) {
-      const langDir = path.join(fullDir, safePathSegment(lang));
+      const langDir = path.join(fullDir, safePathSegment(folderFor(lang, folders)));
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {

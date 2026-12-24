@@ -15,7 +15,7 @@ import {
   type ServerOnlyChange,
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
-import { skippedWriteMessage, writeServerChanges } from "../../shared/local-files.js";
+import { skippedWriteMessage, unreadableFiles, writeServerChanges } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
 import { noConfigError } from "./no-config.js";
 import type {
@@ -216,12 +216,6 @@ export async function handlePush() {
     messages.push(
       "Run `i1n pull` to accept server values, or manually edit the conflicting keys to the desired final value and push again.",
     );
-    // This path returns before the parse warnings are listed
-    const lists = warnings.filter((w) => w.severity === "warning");
-    if (lists.length > 0) {
-      messages.push("Some files have lists, which `i1n pull` removes, so copy them first:");
-      for (const w of lists) messages.push(`  ${w.file}: ${w.message}`);
-    }
     messages.push("Conflicts:");
     const limit = Math.min(diff.conflicts.length, 20);
     for (let i = 0; i < limit; i++) {
@@ -240,9 +234,9 @@ export async function handlePush() {
   // Auto-pull server-only changes. If a file couldn't be read, `wordings` is
   // incomplete and rewriting from it would erase that file's texts.
   let serverOnlyUnapplied: ServerOnlyChange[] = [];
-  if (diff.serverOnly.length > 0 && warnings.length > 0) {
+  if (diff.serverOnly.length > 0 && unreadableFiles(warnings).length > 0) {
     serverOnlyUnapplied = diff.serverOnly;
-    messages.push(`Warning: ${skippedWriteMessage(diff.serverOnly.length, warnings)}`);
+    messages.push(`Warning: ${skippedWriteMessage(diff.serverOnly.length)}`);
   } else if (diff.serverOnly.length > 0) {
     try {
       writeServerChanges(

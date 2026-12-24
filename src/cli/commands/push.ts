@@ -15,6 +15,7 @@ import { getParser } from "../../parsers/index.js";
 import {
   LocalFilesKept,
   skippedWriteMessage,
+  unreadableFiles,
   writeServerChanges,
 } from "../../shared/local-files.js";
 import {
@@ -577,13 +578,13 @@ export const pushCommand = new Command("push")
     // fresh local edit and silently overwrite the server.
     let serverOnlyUnapplied: ServerOnlyChange[] = [];
 
-    if (resolvedServerOnly.length > 0 && warnings.length > 0) {
+    if (resolvedServerOnly.length > 0 && unreadableFiles(warnings).length > 0) {
       serverOnlyUnapplied = resolvedServerOnly;
-      // A locale file failed to parse or has lists, so `wordings` is an
+      // A locale file failed to parse, so `wordings` is an
       // INCOMPLETE mirror of the local files. Rewriting from it would
       // destroy what wasn't read. Never touch local files in that
       // state — the push itself is still safe (it never deletes).
-      p.log.warn(skippedWriteMessage(resolvedServerOnly.length, warnings));
+      p.log.warn(skippedWriteMessage(resolvedServerOnly.length));
     } else if (resolvedServerOnly.length > 0) {
       const soSpinner = p.spinner();
       soSpinner.start(

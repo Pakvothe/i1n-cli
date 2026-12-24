@@ -1,7 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { I1nParser, Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
-import { flattenObject, unflattenObject, safePathSegment, listWarnings } from "./utils.js";
+import {
+  flattenObject,
+  unflattenObject,
+  safePathSegment,
+  listWarnings,
+  keepUntranslated,
+  localeFolders,
+  folderFor,
+} from "./utils.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
 
@@ -49,6 +57,15 @@ function parseObjectLiteral(source: string): Record<string, unknown> | null {
   }
 }
 
+const EXPORT = /export\s+default\s+(\{[\s\S]*\})\s*(?:as\s+const)?\s*;?\s*$/;
+
+/** What the file has now, to keep what isn't translated. Nothing if it can't be read. */
+function readExport(filePath: string): unknown {
+  if (!fs.existsSync(filePath)) return undefined;
+  const match = fs.readFileSync(filePath, "utf-8").match(EXPORT);
+  return match ? parseObjectLiteral(match[1]) : undefined;
+}
+
 export const typescriptParser: I1nParser = {
   extensions: [".ts", ".js"],
 
@@ -91,9 +108,7 @@ export const typescriptParser: I1nParser = {
           continue;
         }
 
-        const exportMatch = content.match(
-          /export\s+default\s+(\{[\s\S]*\})\s*(?:as\s+const)?\s*;?\s*$/,
-        );
+        const exportMatch = content.match(EXPORT);
         if (!exportMatch) {
           warnings.push({ file: filePath, message: "No default export object found" });
           continue;
@@ -151,14 +166,14 @@ export const typescriptParser: I1nParser = {
       }
     }
 
+    const folders = localeFolders(fullDir);
     for (const [lang, namespaces] of grouped) {
-      const langDir = path.join(fullDir, safePathSegment(lang));
+      const langDir = path.join(fullDir, safePathSegment(folderFor(lang, folders)));
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {
-        const nested = unflattenObject(flat);
-        const json = JSON.stringify(nested, null, 2);
         const filePath = path.join(langDir, `${safePathSegment(namespace)}.ts`);
+        const json = JSON.stringify(keepUntranslated(readExport(filePath), unflattenObject(flat)), null, 2);
         fs.writeFileSync(filePath, `export default ${json} as const;\n`, "utf-8");
       }
     }

@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import path from "node:path";
+import { localeForCode } from "../shared/languages.js";
 import type { ParseWarning } from "../shared/types.js";
 
 const MAX_DEPTH = 50;
@@ -16,9 +18,64 @@ export function safePathSegment(segment: string): string {
   return base;
 }
 
+export type Json = Record<string, unknown>;
+
+export const isObject = (value: unknown): value is Json =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+
+export const isText = (value: unknown): boolean =>
+  typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+
 /**
- * One warning per list with something in it. i1n doesn't sync lists, so a
- * rewrite of the file would erase them.
+ * Lists, nulls and the like aren't translated: copies the ones in `previous`
+ * (what the file had) into `next` (what is about to be written).
+ */
+export function keepUntranslated(previous: unknown, next: Json): Json {
+  if (!isObject(previous)) return next;
+  for (const [key, value] of Object.entries(previous)) {
+    if (UNSAFE_KEYS.has(key) || isText(value)) continue;
+    if (isObject(value)) {
+      const sub = keepUntranslated(value, isObject(next[key]) ? (next[key] as Json) : {});
+      if (Object.keys(sub).length > 0 && next[key] === undefined) next[key] = sub;
+    } else if (next[key] === undefined) {
+      next[key] = value;
+    }
+  }
+  return next;
+}
+
+/**
+ * The keys that repeat their file's name ("common.ok" in `common.json`) and sit
+ * beside the short one ("ok"). They are two texts, so the name stays in them.
+ * Alone, "common.ok" is the same text as "ok".
+ */
+export function prefixedTwins(namespace: string, keys: Iterable<string>): Set<string> {
+  const all = new Set(keys);
+  const prefix = `${namespace}.`;
+  return new Set([...all].filter((k) => k.startsWith(prefix) && all.has(k.slice(prefix.length))));
+}
+
+const LOCALE_FOLDER = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
+
+export function localeFolders(localesDir: string): string[] {
+  if (!fs.existsSync(localesDir)) return [];
+  return fs
+    .readdirSync(localesDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && LOCALE_FOLDER.test(e.name))
+    .map((e) => e.name)
+    .sort();
+}
+
+/** The folder a server language is written to: `en/` or `en-US/` for "en_us" if that's what exists. */
+export function folderFor(lang: string, folders: string[]): string {
+  if (folders.includes(lang)) return lang;
+  const same = folders.find((f) => f.replace(/-/g, "_").toLowerCase() === lang);
+  return same ?? folders.find((f) => localeForCode(f, [lang]) === lang) ?? lang;
+}
+
+/**
+ * One warning per list with something in it. i1n doesn't sync lists: they stay
+ * in the file, but they aren't translated.
  */
 export function listWarnings(
   file: string,
@@ -31,7 +88,7 @@ export function listWarnings(
     const fullKey = prefix ? `${prefix}.${key}` : key;
     if (Array.isArray(value)) {
       if (value.length === 0) return [];
-      const message = `"${fullKey}" is a list, which i1n doesn't sync: \`i1n pull\` removes it from this file`;
+      const message = `"${fullKey}" is a list, which i1n doesn't sync: it stays in the file, untranslated`;
       return [{ file, message, severity: "warning" as const }];
     }
     if (typeof value !== "object" || value === null) return [];

@@ -64,12 +64,13 @@ describe("lists, which i1n doesn't sync", () => {
     ["nested-json", jsonNestedParser, "n.json", '{ "a": "A", "m": { "days": ["Mon"] } }'],
     ["typescript", typescriptParser, "n.ts", 'export default { a: "A", m: { days: ["Mon"] } } as const;'],
   ] as const) {
-    it(`${format} warns and the automatic pull won't rewrite the file`, () => {
+    it(`${format} warns and a rewrite keeps the list`, () => {
       file(name, content);
       const { values: read, warnings } = values(parser);
       expect(read).toEqual({ a: "A" });
       expect(warnings.map((w) => w.message).join()).toContain('"m.days" is a list');
-      expect(() => readRewritableTexts(dir, format, "en")).toThrow("m.days");
+      parser.write(dir, readRewritableTexts(dir, format, "en"), [{ code: "en", name: "en" }], "en");
+      expect(fs.readFileSync(path.join(dir, "en", name), "utf-8")).toContain("Mon");
     });
 
     it(`${format} doesn't fail \`check\` because of a list`, () => {

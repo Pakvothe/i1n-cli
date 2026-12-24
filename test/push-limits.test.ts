@@ -389,7 +389,7 @@ describe("an unreadable file and the automatic pull", () => {
   });
 });
 
-/** A list is read fine, but i1n doesn't sync it: the advice must not lead to losing it. */
+/** A list is read fine but i1n doesn't sync it: it stays while the texts are written. */
 describe("a list in a local file", () => {
   const LIST = { one: "One", days: ["Mon", "Tue"] };
 
@@ -400,24 +400,19 @@ describe("a list in a local file", () => {
   }
 
   for (const [name, push] of [["MCP", mcpPush], ["CLI", () => cli("push")]] as const) {
-    test(`${name} push keeps the file and names the list as the cause`, async () => {
+    test(`${name} push writes the server's text and keeps the list`, async () => {
       withList();
       const output = await push();
-      expect(json("en_us/default.json")).toEqual(LIST);
-      expect(output).toContain("Skipped writing 1 server-side change(s)");
-      expect(output).toContain("some files have lists");
-      expect(output).toContain("copy them first");
-      expect(output).not.toContain("could not be read");
+      expect(json("en_us/default.json")).toEqual({ ...LIST, remote: "Remote" });
+      expect(output).not.toContain("Skipped writing");
     });
 
-    test(`${name} push names both causes when a file can't be read either`, async () => {
+    test(`${name} push still writes nothing when a file can't be read`, async () => {
       withList();
       write("en_us/broken.json", "{ ");
       const output = await push();
       expect(json("en_us/default.json")).toEqual(LIST);
       expect(output).toContain("could not be read");
-      expect(output).toContain("others have lists");
-      expect(output).toContain("copy the lists");
     });
   }
 
@@ -426,24 +421,21 @@ describe("a list in a local file", () => {
     ["push --translate", () => cli("push", "--translate", "es_ar")],
     ["i1n_add_language", () => mcp("add-language", "handleAddLanguage", { languages: "es_ar" })],
   ] as const) {
-    test(`the automatic pull of ${name} says to copy the lists, not that it couldn't read`, async () => {
+    test(`the automatic pull of ${name} keeps the list`, async () => {
       withList();
       const output = await translate();
-      expect(json("en_us/default.json")).toEqual(LIST);
-      expect(output).toContain("Local files were not updated");
-      expect(output).toContain("copy the lists");
-      expect(output).not.toContain("couldn't be fully read");
-      expect(output).not.toContain("manually");
+      expect(json("en_us/default.json").days).toEqual(LIST.days);
+      expect(output).not.toContain("Local files were not updated");
     });
   }
 
-  test("MCP push with conflicts warns that `i1n pull` removes the lists", async () => {
+  test("MCP push with conflicts says nothing about losing lists", async () => {
     config("nested-json");
     write("en_us/default.json", LIST);
     remote = [wording("default", "one", { en_us: "Theirs" })];
     const output = await mcpPush();
     expect(output).toContain("conflict(s)");
-    expect(output).toContain("copy them first");
+    expect(output).not.toContain("copy them first");
   });
 });
 

@@ -11,19 +11,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { localeForCode } from "../shared/languages.js";
 import type { Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
-import { flattenObject, unflattenObject, safePathSegment, UNSAFE_KEYS } from "./utils.js";
+import {
+  flattenObject,
+  unflattenObject,
+  safePathSegment,
+  keepUntranslated,
+  isObject,
+  isText,
+  UNSAFE_KEYS,
+  type Json,
+} from "./utils.js";
 
 export const ROOT_NAMESPACE = "common";
 
 const LOCALE_FILE = /^([a-z]{2}([_-][a-zA-Z]{2,4})?)\.json$/;
-
-type Json = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Json =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-
-const isText = (value: unknown): boolean =>
-  typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 
 /** Locale codes of the `<locale>.json` files, or none if there are locale folders. */
 export function singleFileLocales(localesDir: string): string[] {
@@ -75,21 +76,6 @@ export function readSingleFiles(localesDir: string, locales: string[]): ParseRes
   }
 
   return { wordings: [...wordings.values()], warnings };
-}
-
-/** Lists, nulls and the like aren't translated: keep them where they were. */
-function keepUntranslated(previous: unknown, next: Json): Json {
-  if (!isObject(previous)) return next;
-  for (const [key, value] of Object.entries(previous)) {
-    if (UNSAFE_KEYS.has(key) || isText(value)) continue;
-    if (isObject(value)) {
-      const sub = keepUntranslated(value, isObject(next[key]) ? (next[key] as Json) : {});
-      if (Object.keys(sub).length > 0 && next[key] === undefined) next[key] = sub;
-    } else if (next[key] === undefined) {
-      next[key] = value;
-    }
-  }
-  return next;
 }
 
 /**

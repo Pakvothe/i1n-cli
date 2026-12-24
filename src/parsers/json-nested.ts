@@ -7,10 +7,28 @@ import type {
   ParseWarning,
   Wording,
 } from "../shared/types.js";
-import { flattenObject, unflattenObject, safePathSegment, listWarnings } from "./utils.js";
+import {
+  flattenObject,
+  unflattenObject,
+  safePathSegment,
+  listWarnings,
+  keepUntranslated,
+  prefixedTwins,
+  localeFolders,
+  folderFor,
+} from "./utils.js";
 import { readSingleFiles, singleFileLocales, writeSingleFiles } from "./single-file.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
+
+/** What the file has now, to keep what isn't translated. Nothing if it can't be read. */
+function readJson(filePath: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  } catch {
+    return undefined;
+  }
+}
 
 export const jsonNestedParser: I1nParser = {
   extensions: [".json"],
@@ -28,7 +46,9 @@ export const jsonNestedParser: I1nParser = {
 
     if (localeDirs.length === 0) return readSingleFiles(fullDir, singleFileLocales(fullDir));
 
-    const wordingMap = new Map<string, Wording>();
+    const parsed: { lang: string; namespace: string; flat: Record<string, string> }[] = [];
+    // Across languages: one with both "ok" and "<file>.ok" makes them two keys
+    const twins = new Map<string, Set<string>>();
 
     for (const localeDir of localeDirs) {
       const lang = localeDir.name;
@@ -62,27 +82,30 @@ export const jsonNestedParser: I1nParser = {
 
         warnings.push(...listWarnings(filePath, content));
         const flat = flattenObject(content);
+        parsed.push({ lang, namespace, flat });
+        const found = prefixedTwins(namespace, Object.keys(flat));
+        if (found.size > 0) twins.set(namespace, new Set([...(twins.get(namespace) ?? []), ...found]));
+      }
+    }
 
-        for (let [key, value] of Object.entries(flat)) {
-          if (!key) continue;
+    const wordingMap = new Map<string, Wording>();
 
-          // Strip redundant root namespace if it matches the filename
-          if (key.startsWith(`${namespace}.`)) {
-            key = key.slice(namespace.length + 1);
-          }
+    for (const { lang, namespace, flat } of parsed) {
+      for (let [key, value] of Object.entries(flat)) {
+        if (!key) continue;
 
-          const mapKey = `${namespace}::${key}`;
-          const existing = wordingMap.get(mapKey);
+        // Strip redundant root namespace if it matches the filename
+        if (key.startsWith(`${namespace}.`) && !twins.get(namespace)?.has(key)) {
+          key = key.slice(namespace.length + 1);
+        }
 
-          if (existing) {
-            existing.value_json[lang] = value as string;
-          } else {
-            wordingMap.set(mapKey, {
-              key,
-              namespace,
-              value_json: { [lang]: value as string },
-            });
-          }
+        const mapKey = `${namespace}::${key}`;
+        const existing = wordingMap.get(mapKey);
+
+        if (existing) {
+          existing.value_json[lang] = value;
+        } else {
+          wordingMap.set(mapKey, { key, namespace, value_json: { [lang]: value } });
         }
       }
     }
@@ -100,6 +123,13 @@ export const jsonNestedParser: I1nParser = {
 
     const grouped = new Map<string, Map<string, Record<string, string>>>();
 
+    const keys = new Map<string, string[]>();
+    for (const { namespace, key } of wordings) {
+      if (!keys.has(namespace)) keys.set(namespace, []);
+      keys.get(namespace)!.push(key);
+    }
+    const twins = new Map([...keys].map(([ns, list]) => [ns, prefixedTwins(ns, list)]));
+
     for (const wording of wordings) {
       for (const lang of languages) {
         const value = wording.value_json[lang.code];
@@ -111,9 +141,10 @@ export const jsonNestedParser: I1nParser = {
         const langMap = grouped.get(lang.code)!;
 
         // Strip redundant namespace: if key is "auth.login" and namespace is "auth", use "login"
-        const cleanKey = wording.key.startsWith(`${wording.namespace}.`)
-          ? wording.key.slice(wording.namespace.length + 1)
-          : wording.key;
+        const cleanKey =
+          wording.key.startsWith(`${wording.namespace}.`) && !twins.get(wording.namespace)!.has(wording.key)
+            ? wording.key.slice(wording.namespace.length + 1)
+            : wording.key;
 
         if (!langMap.has(wording.namespace)) {
           langMap.set(wording.namespace, {});
@@ -122,16 +153,17 @@ export const jsonNestedParser: I1nParser = {
       }
     }
 
+    const folders = localeFolders(fullDir);
     for (const [lang, namespaces] of grouped) {
-      const langDir = path.join(fullDir, safePathSegment(lang));
+      const langDir = path.join(fullDir, safePathSegment(folderFor(lang, folders)));
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {
-        const nested = unflattenObject(flat);
         const filePath = path.join(
           langDir,
           `${safePathSegment(namespace)}.json`,
         );
+        const nested = keepUntranslated(readJson(filePath), unflattenObject(flat));
         fs.writeFileSync(
           filePath,
           JSON.stringify(nested, null, 2) + "\n",
