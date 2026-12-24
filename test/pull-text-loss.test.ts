@@ -7,6 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { generateTypeDefinitions } from "../src/shared/codegen.js";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -110,16 +112,18 @@ const folders = () =>
 const texts = () =>
   Object.fromEntries(remote.map((w) => [`${w.namespace}:${w.key}`, w.value_json]));
 
+// Explicit env: without the URL the CLI would talk to production
+const env = () => ({
+  PATH: process.env.PATH ?? "",
+  HOME: dir,
+  I1N_SUPABASE_URL: `http://127.0.0.1:${server.port}`,
+  I1N_SUPABASE_ANON_KEY: "invented-anon-key",
+});
+
 async function cli(...args: string[]) {
   const proc = Bun.spawn(["node", CLI, ...args], {
     cwd: dir,
-    // Explicit env: without the URL the CLI would talk to production
-    env: {
-      PATH: process.env.PATH ?? "",
-      HOME: dir,
-      I1N_SUPABASE_URL: `http://127.0.0.1:${server.port}`,
-      I1N_SUPABASE_ANON_KEY: "invented-anon-key",
-    },
+    env: env(),
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -260,6 +264,75 @@ describe("folders that don't match a server code exactly", () => {
     await cli("pull");
     expect(json("en_us/home.json")).toEqual({ title: "Start" });
     expect(json("en/home.json")).toEqual({ title: "Old" });
+  });
+});
+
+// A short folder that a pull can't rewrite without losing something is left as
+// it was, and `en_us/` is written beside it, as 1.7.1 did
+const CANT_REWRITE: [string, string, string, string][] = [
+  ["flat-json", "a list and a nested object", "common.json", '{"title":"Home","steps":["a","b"],"n":{"x":"y"}}'],
+  ["flat-json", "a syntax error", "common.json", '{"title":"Home",'],
+  ["nested-json", "a syntax error", "common.json", '{"title":"Home",'],
+  ["nested-json", "a list at the top", "common.json", '["a"]'],
+  ["typescript", "an import", "common.ts", 'import { x } from "./x";\nexport default { title: x };\n'],
+  ["typescript", "a spread", "common.ts", 'export default { ...base, title: "Home" };\n'],
+  ["typescript", "a template literal", "common.ts", "export default { title: `Home` };\n"],
+  ["typescript", "a function", "common.ts", 'export default { title: () => "Home" };\n'],
+  ["typescript", "code before the export", "common.ts", 'export const KEEP = 1;\nexport default { title: "Home" };\n'],
+  ["typescript", "a .js file of the same name", "common.js", 'export default { title: "Home" };\n'],
+];
+
+describe("a short folder with something a pull would lose", () => {
+  for (const [format, what, file, content] of CANT_REWRITE) {
+    test(`${format}: ${what} is left alone`, async () => {
+      project({ [`en/${file}`]: content }, format, "en");
+      remote = [wording("common", "title", { en_us: "Start" })];
+
+      const output = await cli("pull");
+
+      expect(read(`en/${file}`)).toBe(content);
+      expect(fs.readdirSync(path.join(dir, "locales/en"))).toEqual([file]);
+      expect(folders()).toEqual(["en", "en_us"]);
+      expect(read(`en_us/common.${format === "typescript" ? "ts" : "json"}`)).toContain("Start");
+      expect(output).toContain("Left en/ as it was");
+    });
+  }
+
+  test("`en-US` is left alone too", async () => {
+    project({ "en-US/common.json": '{"title":"Home","steps":["a"]}' }, "flat-json", "en-US");
+    remote = [wording("common", "title", { en_us: "Start" })];
+    await cli("pull");
+    expect(read("en-US/common.json")).toBe('{"title":"Home","steps":["a"]}');
+    expect(json("en_us/common.json")).toEqual({ title: "Start" });
+  });
+
+  test("a file the pull doesn't write doesn't matter", async () => {
+    project({ "en/common.json": { title: "Home" }, "en/other.json": "{" }, "flat-json", "en");
+    remote = [wording("common", "title", { en_us: "Start" })];
+    await cli("pull");
+    expect(folders()).toEqual(["en"]);
+    expect(json("en/common.json")).toEqual({ title: "Start" });
+  });
+
+  test("comments before the export don't move the pull elsewhere", async () => {
+    project({ "en/common.ts": '// Texts\n/* of the app */\nexport default { title: "Home" };\n' }, "typescript", "en");
+    remote = [wording("common", "title", { en_us: "Start" })];
+    await cli("pull");
+    expect(folders()).toEqual(["en"]);
+    expect(read("en/common.ts")).toContain("Start");
+  });
+
+  test("the MCP pull leaves it alone and says so", async () => {
+    project({ "en/common.json": '{"title":"Home","steps":["a"]}' }, "flat-json", "en");
+    remote = [wording("common", "title", { en_us: "Start" })];
+
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(new StdioClientTransport({ command: "node", args: [CLI, "mcp"], cwd: dir, env: env() }));
+    const result = (await client.callTool({ name: "i1n_pull", arguments: {} })) as { content: { text: string }[] };
+    await client.close();
+
+    expect(read("en/common.json")).toBe('{"title":"Home","steps":["a"]}');
+    expect(result.content.map((c) => c.text).join("\n")).toContain("Left en/ as it was");
   });
 });
 

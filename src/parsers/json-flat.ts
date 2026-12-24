@@ -1,9 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { I1nParser, Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
-import { safePathSegment, localeFolders, folderFor } from "./utils.js";
+import { safePathSegment, localeFolders, rewritableFolder, isObject } from "./utils.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
+
+/** A rewrite only keeps texts: true if there is nothing else to lose. */
+function canRewrite(filePath: string): boolean {
+  if (!fs.existsSync(filePath)) return true;
+  try {
+    const content: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+    return isObject(content) && Object.values(content).every((v) => typeof v === "string");
+  } catch {
+    return false;
+  }
+}
 
 export const jsonFlatParser: I1nParser = {
   extensions: [".json"],
@@ -82,7 +93,7 @@ export const jsonFlatParser: I1nParser = {
     return { wordings: Array.from(wordingMap.values()), warnings };
   },
 
-  write(localesDir: string, wordings: Wording[], languages: Language[]): void {
+  write(localesDir: string, wordings: Wording[], languages: Language[]): string[] {
     const fullDir = path.resolve(localesDir);
 
     const grouped = new Map<string, Map<string, Record<string, string>>>();
@@ -105,8 +116,11 @@ export const jsonFlatParser: I1nParser = {
     }
 
     const folders = localeFolders(fullDir);
+    const notices: string[] = [];
     for (const [lang, namespaces] of grouped) {
-      const langDir = path.join(fullDir, safePathSegment(folderFor(lang, folders)));
+      const files = [...namespaces.keys()].map((ns) => `${safePathSegment(ns)}.json`);
+      const folder = rewritableFolder(fullDir, lang, folders, files, canRewrite, notices);
+      const langDir = path.join(fullDir, safePathSegment(folder));
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {
@@ -114,5 +128,6 @@ export const jsonFlatParser: I1nParser = {
         fs.writeFileSync(filePath, JSON.stringify(flat, null, 2) + "\n", "utf-8");
       }
     }
+    return notices;
   },
 };

@@ -322,6 +322,7 @@ async function runInit(): Promise<void> {
         pullSpinner.stop(
           `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
         );
+        for (const notice of pullResult.notices) p.log.warn(notice);
       }
     } else {
       checkSpinner.stop("No translations found yet");

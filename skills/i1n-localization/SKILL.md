@@ -98,7 +98,7 @@ Ask first, even if the request already names i1n: say that it needs an account o
 
 **Credentials.** Never ask the user to paste the API key into the chat, and do not print `i1n.config.json`. If the file is missing, ask them to run `npx -y i1n@1 init` in their own terminal: it asks for the key there, writes the file and adds it to `.gitignore`. It also offers to pull translations and to write AI assistant rules; they can answer no to both. Then confirm the file exists before going on.
 
-**Language codes.** i1n names languages `en_us`, `es_es`, `pt_br`, and a project keeps only the languages that are active in it: `push` drops values in any other language, and `--translate` ignores it. Folders named `en` or `es` receive the pull of `en_us` or `es_es` (i1n 1.7.1 and older wrote `en_us/` beside them instead, which the app does not read: if both folders exist, ask which one is current before pushing).
+**Language codes.** i1n names languages `en_us`, `es_es`, `pt_br`, and a project keeps only the languages that are active in it: `push` drops values in any other language, and `--translate` ignores it. Folders named `en` or `es` receive the pull of `en_us` or `es_es`, unless rewriting a file there would lose content: then the pull says so and writes `en_us/` or `es_es/` (i1n 1.7.1 and older wrote `en_us/` beside them instead, which the app does not read: if both folders exist, ask which one is current before pushing).
 
 **Steps,** once `i1n.config.json` exists:
 

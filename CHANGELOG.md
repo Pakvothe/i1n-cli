@@ -5,6 +5,7 @@
 - Fixed: with `nested-json` (one folder per language), "ok" and "common.ok" in `common.json` were read as one key, so one text overwrote the other. When the same file has both, they are now two keys. If your project already has both on the server, the next pull writes both.
 - With `nested-json` and `typescript`, rewriting a file keeps its lists and nulls. They still aren't translated, and they no longer stop the automatic pull or the write-back of `push`.
 - Fixed: with locale folders named `en/` or `en-US/`, a pull created `en_us/` beside them. It now writes into the existing folder. A project that already has both keeps writing `en_us/`: merge your edits into it and delete `en_us/` to go back to one.
+- A pull leaves `en/` or `en-US/` as it was if rewriting a file there would lose content (a file that can't be read, anything but texts in `flat-json`, code around the export in `typescript`). It writes `en_us/`, as before, and says so.
 
 ## Unreleased
 
