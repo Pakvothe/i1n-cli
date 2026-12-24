@@ -13,6 +13,12 @@ import {
 import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { getParser } from "../../parsers/index.js";
 import {
+  LocalFilesKept,
+  skippedWriteMessage,
+  unreadableFiles,
+  writeServerChanges,
+} from "../../shared/local-files.js";
+import {
   buildNextState,
   diffThreeWay,
   markUnconfirmed,
@@ -27,6 +33,8 @@ import {
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
 import { executePull } from "./pull.js";
+import { CLI_ADD_HINT, unknownTargetWarnings } from "../../shared/translate-targets.js";
+import { arbShadowNotices } from "../../parsers/arb.js";
 import type {
   EstimateTranslateResponse,
   ProjectLimitsResponse,
@@ -96,68 +104,6 @@ async function resolveConflictsInteractive(
   }
 
   return { localWins, serverWins };
-}
-
-/**
- * Write the server's value for the (key, lang) tuples in `serverOnly`
- * back to the local files, leaving everything else intact.
- *
- * We mutate the in-memory `localWordings` then ask the parser to write
- * only the (namespace, lang) files that actually changed. The parser's
- * write semantics overwrite each (lang, namespace).json file in full
- * with the keys present in `localWordings` for that namespace — but
- * since `localWordings` already represents what was on disk plus our
- * server overlay, the result preserves user-only keys and unchanged
- * langs.
- */
-function applyServerOnlyToLocalFiles(
-  serverOnly: ServerOnlyChange[],
-  localWordings: Wording[],
-  localesDir: string,
-  parser: ReturnType<typeof getParser>,
-  sourceLocale: string,
-): void {
-  if (serverOnly.length === 0) return;
-
-  // Index local for O(1) mutation
-  const localByNsKey = new Map<string, Wording>();
-  for (const w of localWordings) {
-    localByNsKey.set(`${w.namespace}:${w.key}`, w);
-  }
-
-  const affectedNs = new Set<string>();
-  const affectedLangs = new Set<string>();
-
-  for (const change of serverOnly) {
-    affectedNs.add(change.namespace);
-    affectedLangs.add(change.lang);
-
-    const k = `${change.namespace}:${change.key}`;
-    let w = localByNsKey.get(k);
-    if (!w) {
-      // Server has a key we don't have locally — add it to the local
-      // set so it gets written.
-      w = {
-        namespace: change.namespace,
-        key: change.key,
-        value_json: {},
-      };
-      localByNsKey.set(k, w);
-      localWordings.push(w);
-    }
-    w.value_json[change.lang] = change.value;
-  }
-
-  // Write only the (namespace, lang) tuples we actually touched.
-  const wordingsForWrite = localWordings.filter((w) =>
-    affectedNs.has(w.namespace),
-  );
-  const languagesForWrite = Array.from(affectedLangs).map((code) => ({
-    code,
-    name: code,
-  }));
-
-  parser.write(localesDir, wordingsForWrite, languagesForWrite, sourceLocale);
 }
 
 /**
@@ -246,7 +192,7 @@ export const pushCommand = new Command("push")
   .option("--translate [langs]", "Trigger smart translate after push")
   .option(
     "--strategy <mode>",
-    "Conflict resolution: interactive | ours | theirs | abort",
+    "Conflict resolution: interactive | ours | theirs | abort | fail (abort and exit 1)",
   )
   .option(
     "--force",
@@ -283,6 +229,12 @@ export const pushCommand = new Command("push")
       spinner.stop("Issues found while reading files");
       for (const w of warnings) {
         p.log.warn(`${path.relative(process.cwd(), w.file)}: ${w.message}`);
+      }
+    }
+
+    if (config.format === "arb") {
+      for (const notice of arbShadowNotices(config.localesDir, config.sourceLocale)) {
+        p.log.warn(notice);
       }
     }
 
@@ -367,7 +319,7 @@ export const pushCommand = new Command("push")
       // Only allow up to remaining_slots new languages. IMPORTANT: we do
       // NOT strip the exceeded langs from `wordings` — that array is the
       // in-memory mirror of the user's local files and is later used to
-      // rewrite them (applyServerOnlyToLocalFiles). Mutating it here
+      // rewrite them (writeServerChanges). Mutating it here
       // would silently delete local data. Instead, `exceededLangs` is
       // filtered out of the push payload after the diff.
       const allowed = new Set(
@@ -523,12 +475,14 @@ export const pushCommand = new Command("push")
         p.log.info(
           `--strategy theirs: ${diff.conflicts.length} conflicts resolved by accepting server values.`,
         );
-      } else if (strategy === "abort") {
+      } else if (strategy === "abort" || strategy === "fail") {
         p.log.error(
-          `${diff.conflicts.length} conflicts detected. --strategy abort requested; no changes pushed.`,
+          `${diff.conflicts.length} conflicts detected. --strategy ${strategy} requested; no changes pushed.`,
         );
         renderConflicts(diff.conflicts);
         p.outro("Push aborted.");
+        // Opt-in: `abort` keeps exiting 0 for the pipelines that rely on it
+        if (strategy === "fail") process.exitCode = 1;
         return;
       } else if (
         strategy === "interactive" &&
@@ -607,7 +561,7 @@ export const pushCommand = new Command("push")
       } else {
         // Non-TTY with no explicit strategy — refuse silently.
         p.log.error(
-          `${diff.conflicts.length} conflict(s) require resolution. In non-interactive contexts, pass --strategy ours|theirs|abort.`,
+          `${diff.conflicts.length} conflict(s) require resolution. In non-interactive contexts, pass --strategy ours|theirs|abort (or fail, to exit with code 1).`,
         );
         renderConflicts(diff.conflicts);
         p.outro("Push aborted.");
@@ -624,26 +578,24 @@ export const pushCommand = new Command("push")
     // fresh local edit and silently overwrite the server.
     let serverOnlyUnapplied: ServerOnlyChange[] = [];
 
-    if (resolvedServerOnly.length > 0 && warnings.length > 0) {
+    if (resolvedServerOnly.length > 0 && unreadableFiles(warnings).length > 0) {
       serverOnlyUnapplied = resolvedServerOnly;
-      // A locale file failed to parse, so `wordings` is an INCOMPLETE
-      // mirror of the local files. Rewriting from it would destroy the
-      // keys of the unparsed file(s). Never touch local files in that
+      // A locale file failed to parse, so `wordings` is an
+      // INCOMPLETE mirror of the local files. Rewriting from it would
+      // destroy what wasn't read. Never touch local files in that
       // state — the push itself is still safe (it never deletes).
-      p.log.warn(
-        `Skipped writing ${resolvedServerOnly.length} server-side change(s) to local files because some locale files could not be read (see warnings above). Fix them and run \`i1n pull\`.`,
-      );
+      p.log.warn(skippedWriteMessage(resolvedServerOnly.length));
     } else if (resolvedServerOnly.length > 0) {
       const soSpinner = p.spinner();
       soSpinner.start(
         `Auto-pulling ${resolvedServerOnly.length} server-only change(s) to local files...`,
       );
       try {
-        applyServerOnlyToLocalFiles(
+        writeServerChanges(
           resolvedServerOnly,
           wordings,
           config.localesDir,
-          parser,
+          config.format,
           config.sourceLocale,
         );
         soSpinner.stop(
@@ -847,6 +799,13 @@ export const pushCommand = new Command("push")
       targetLangs = opts.translate.split(",").map((l: string) => l.trim());
     }
 
+    // Before estimating: with no valid code the estimate is 0 and reads "up to date"
+    if (targetLangs) {
+      for (const warning of unknownTargetWarnings(targetLangs, limits, CLI_ADD_HINT)) {
+        p.log.warn(warning);
+      }
+    }
+
     // Estimate translation cost
     const estimateSpinner = p.spinner();
     estimateSpinner.start("Checking translations...");
@@ -994,7 +953,7 @@ export const pushCommand = new Command("push")
     pullSpinner.start("Pulling updated translations...");
 
     try {
-      const pullResult = await executePull(config);
+      const pullResult = await executePull(config, { keepUnsynced: true });
       pullSpinner.stop(
         `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
       );
@@ -1006,7 +965,10 @@ export const pushCommand = new Command("push")
       p.log.warn(
         err instanceof Error ? err.message : "Could not pull translations.",
       );
-      p.log.info("Run `i1n pull` manually to get updated translations.");
+      // Its message already says what to save before pulling
+      if (!(err instanceof LocalFilesKept)) {
+        p.log.info("Run `i1n pull` manually to get updated translations.");
+      }
     }
 
     p.outro("Done!");

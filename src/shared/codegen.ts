@@ -1,5 +1,7 @@
 import { icuArgumentTypes } from "./icu.js";
 import { extractVariables } from "./variables.js";
+import { localeForCode } from "./languages.js";
+import { prefixedTwins } from "../parsers/utils.js";
 import type { Wording } from "./types.js";
 
 const PLURAL_SUFFIXES = ["_zero", "_one", "_other"] as const;
@@ -44,6 +46,10 @@ export function generateTypeDefinitions(
   wordings: Wording[],
   sourceLocale: string,
 ): string {
+  // The server's codes are full ("en_us"); the config may say "en" or "en-US"
+  const codes = [...new Set(wordings.flatMap((w) => Object.keys(w.value_json)))].sort();
+  const source = localeForCode(sourceLocale, codes) ?? sourceLocale;
+
   const sorted = [...wordings].sort((a, b) => {
     const ka = a.key.startsWith(`${a.namespace}.`)
       ? a.key
@@ -54,9 +60,18 @@ export function generateTypeDefinitions(
     return ka.localeCompare(kb);
   });
 
-  // Helper to get the canonical full key (stripping redundant namespace)
+  // Canonical full key, without a redundant namespace. "ok" and "<ns>.ok" in the
+  // same namespace are two texts, so the second keeps both parts.
+  const keys = new Map<string, string[]>();
+  for (const { namespace, key } of wordings) {
+    if (!keys.has(namespace)) keys.set(namespace, []);
+    keys.get(namespace)!.push(key);
+  }
+  const twins = new Map([...keys].map(([ns, list]) => [ns, prefixedTwins(ns, list)]));
   const getFullKey = (w: Wording) =>
-    w.key.startsWith(`${w.namespace}.`) ? w.key : `${w.namespace}.${w.key}`;
+    w.key.startsWith(`${w.namespace}.`) && !twins.get(w.namespace)!.has(w.key)
+      ? w.key
+      : `${w.namespace}.${w.key}`;
 
   // Collect plural groups: baseKey → types of the variables across all variants
   const pluralGroups = new Map<string, Map<string, string>>();
@@ -68,7 +83,7 @@ export function generateTypeDefinitions(
     if (base) {
       pluralVariantKeys.add(fullKey);
       const existing = pluralGroups.get(base) ?? new Map<string, string>();
-      const sourceText = wording.value_json[sourceLocale] ?? "";
+      const sourceText = wording.value_json[source] ?? "";
       for (const [v, type] of variableTypes(sourceText)) {
         if (!existing.has(v) || type !== "string") existing.set(v, type);
       }
@@ -89,10 +104,9 @@ export function generateTypeDefinitions(
   //      `common.hello` coexisting with `common.hello_one`. The plural
   //      variant carries strictly more type info (`count: number` and any
   //      additional vars), so we let it win and skip the literal twin.
-  //   2. Two rows that canonicalize to the same fullKey — e.g.
-  //      `(common, "common.hello")` + `(common, "hello")`. Dashboard
-  //      bulk-import produced the prefixed-key form in the past. Emitting
-  //      both produces a TS duplicate-property error.
+  //   2. Two rows that canonicalize to the same fullKey — e.g. the key "a.b"
+  //      in two namespaces. Emitting both produces a TS duplicate-property
+  //      error.
   const emittedKeys = new Set<string>();
 
   for (const wording of sorted) {
@@ -131,7 +145,7 @@ export function generateTypeDefinitions(
     }
     emittedKeys.add(fullKey);
 
-    const sourceText = wording.value_json[sourceLocale] ?? "";
+    const sourceText = wording.value_json[source] ?? "";
     const vars = variableTypes(sourceText);
 
     if (vars.size === 0) {

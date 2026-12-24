@@ -8,13 +8,16 @@ import {
   diffThreeWay,
   markUnconfirmed,
   readPushState,
+  revertUnappliedServerOnly,
   writePushState,
   type Conflict,
   type DiffResult,
   type ServerOnlyChange,
 } from "../../shared/push-state.js";
 import { normalizeWordingLanguages } from "../../shared/languages.js";
+import { skippedWriteMessage, unreadableFiles, writeServerChanges } from "../../shared/local-files.js";
 import { text, error } from "./helpers.js";
+import { noConfigError } from "./no-config.js";
 import type {
   PullResponse,
   PushConflict,
@@ -39,7 +42,7 @@ import type {
 export async function handlePush() {
   const config = readProjectConfig();
   if (!config) {
-    return error("No i1n.config.json found. Run `i1n init` first.");
+    return noConfigError();
   }
 
   const localesPath = path.resolve(config.localesDir);
@@ -101,7 +104,8 @@ export async function handlePush() {
     messages.push(`Warning: Unknown language code "${code}". Skipping.`);
   }
 
-  // Apply plan-trim (same as CLI)
+  // Plan limits only filter what gets sent. `wordings` mirrors the local files
+  // and is used to rewrite them, so nothing is ever removed from it.
   const localLangs = new Set<string>();
   for (const w of wordings) {
     for (const code of Object.keys(w.value_json)) {
@@ -121,27 +125,21 @@ export async function handlePush() {
     for (const lang of newLangs) {
       if (!allowed.has(lang)) exceededLangs.add(lang);
     }
-    for (const wording of wordings) {
-      for (const lang of exceededLangs) {
-        delete wording.value_json[lang];
-      }
-    }
     messages.push(
       `Warning: Language limit reached (${limits.languages.used.length}/${limits.languages.limit}). Skipping: ${[...exceededLangs].join(", ")}.`,
     );
   }
 
+  const skippedKeys = new Set<string>();
   const wordingCapacity = limits.wordings.limit - limits.wordings.used;
   if (wordings.length > wordingCapacity && wordingCapacity >= 0) {
     const excess = wordings.length - wordingCapacity;
-    wordings.splice(wordingCapacity);
+    for (const w of wordings.slice(wordingCapacity)) {
+      skippedKeys.add(`${w.namespace}:${w.key}`);
+    }
     messages.push(
       `Warning: Wording limit reached (${limits.wordings.used}/${limits.wordings.limit}). Pushing ${wordingCapacity} keys, skipping ${excess}.`,
     );
-  }
-
-  if (wordings.length === 0) {
-    return text("No keys to push after validation.\n" + messages.join("\n"));
   }
 
   // ── Three-way diff ─────────────────────────────────────────────────
@@ -233,20 +231,26 @@ export async function handlePush() {
     return error(messages.join("\n"));
   }
 
-  // Auto-pull server-only changes
-  if (diff.serverOnly.length > 0) {
+  // Auto-pull server-only changes. If a file couldn't be read, `wordings` is
+  // incomplete and rewriting from it would erase that file's texts.
+  let serverOnlyUnapplied: ServerOnlyChange[] = [];
+  if (diff.serverOnly.length > 0 && unreadableFiles(warnings).length > 0) {
+    serverOnlyUnapplied = diff.serverOnly;
+    messages.push(`Warning: ${skippedWriteMessage(diff.serverOnly.length)}`);
+  } else if (diff.serverOnly.length > 0) {
     try {
-      applyServerOnlyToLocalFiles(
+      writeServerChanges(
         diff.serverOnly,
         wordings,
         config.localesDir,
-        parser,
+        config.format,
         config.sourceLocale,
       );
       messages.push(
         `Auto-pulled ${diff.serverOnly.length} server-only change(s) to local files.`,
       );
     } catch (err) {
+      serverOnlyUnapplied = diff.serverOnly;
       messages.push(
         `Warning: Could not write server-only updates to disk: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -263,6 +267,7 @@ export async function handlePush() {
     // them as synced would poison the state baseline).
     if (item.value === "") continue;
     const k = `${item.namespace}:${item.key}`;
+    if (exceededLangs.has(item.lang) || skippedKeys.has(k)) continue;
     let w = payloadByKey.get(k);
     if (!w) {
       w = {
@@ -282,6 +287,7 @@ export async function handlePush() {
   const writeStateFile = (): void => {
     const next = buildNextState(serverWordings, pushedPerKeyLang);
     markUnconfirmed(next, pushedPerKeyLang, doubtful, needFullPull ? undefined : state);
+    revertUnappliedServerOnly(next, serverOnlyUnapplied, state);
     writePushState(next, config.localesDir);
   };
 
@@ -357,45 +363,4 @@ export async function handlePush() {
   }
 
   return text(messages.join("\n"));
-}
-
-function applyServerOnlyToLocalFiles(
-  serverOnly: ServerOnlyChange[],
-  localWordings: Wording[],
-  localesDir: string,
-  parser: ReturnType<typeof getParser>,
-  sourceLocale: string,
-): void {
-  if (serverOnly.length === 0) return;
-
-  const localByNsKey = new Map<string, Wording>();
-  for (const w of localWordings) {
-    localByNsKey.set(`${w.namespace}:${w.key}`, w);
-  }
-
-  const affectedNs = new Set<string>();
-  const affectedLangs = new Set<string>();
-
-  for (const change of serverOnly) {
-    affectedNs.add(change.namespace);
-    affectedLangs.add(change.lang);
-    const k = `${change.namespace}:${change.key}`;
-    let w = localByNsKey.get(k);
-    if (!w) {
-      w = { namespace: change.namespace, key: change.key, value_json: {} };
-      localByNsKey.set(k, w);
-      localWordings.push(w);
-    }
-    w.value_json[change.lang] = change.value;
-  }
-
-  const wordingsForWrite = localWordings.filter((w) =>
-    affectedNs.has(w.namespace),
-  );
-  const languagesForWrite = Array.from(affectedLangs).map((code) => ({
-    code,
-    name: code,
-  }));
-
-  parser.write(localesDir, wordingsForWrite, languagesForWrite, sourceLocale);
 }

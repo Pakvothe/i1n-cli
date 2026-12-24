@@ -1,10 +1,41 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { I1nParser, Language, ParseResult, ParseWarning, Wording } from "../shared/types.js";
-import { flattenObject, unflattenObject, safePathSegment } from "./utils.js";
+import {
+  flattenObject,
+  unflattenObject,
+  safePathSegment,
+  listWarnings,
+  keepUntranslated,
+} from "./utils.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
 
+/** A string in either quotes, a bare key, or a trailing comma. */
+const TOKEN =
+  /("[^"\\\r\n]*(?:\\[\s\S][^"\\\r\n]*)*"|'[^'\\\r\n]*(?:\\[\s\S][^'\\\r\n]*)*')|(\w+)(?=\s*:)|,(?=\s*[\]}])/g;
+
+const ESCAPE = /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))/g;
+const CONTROL: Record<string, string> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "0": "\0" };
+
+/** The text of a JS string literal, rewritten as a JSON string. */
+function toJsonString(literal: string): string {
+  const text = literal.slice(1, -1).replace(ESCAPE, (match, brace, u, x, char: string) => {
+    const hex = brace ?? u ?? x;
+    if (hex) return String.fromCodePoint(parseInt(hex, 16));
+    // A malformed \u or \x, or an octal escape: not valid in a module
+    if (/^[ux1-9]$/.test(char)) throw new SyntaxError(`Invalid escape ${match}`);
+    // A backslash at the end of a line continues the string
+    if (/^(\r\n|[\n\r\u2028\u2029])$/.test(char)) return "";
+    return CONTROL[char] ?? char;
+  });
+  return JSON.stringify(text);
+}
+
+/**
+ * Reads an object literal of plain data as JSON, without running the file.
+ * Strings are taken whole, so nothing inside them is mistaken for syntax.
+ */
 function parseObjectLiteral(source: string): Record<string, unknown> | null {
   const cleaned = source
     .replace(/as\s+const\s*;?\s*$/, "")
@@ -13,15 +44,24 @@ function parseObjectLiteral(source: string): Record<string, unknown> | null {
   if (!cleaned.startsWith("{") || !cleaned.endsWith("}")) return null;
 
   try {
-    const jsonCompatible = cleaned
-      .replace(/(\w+)\s*:/g, '"$1":')
-      .replace(/'/g, '"')
-      .replace(/,\s*([\]}])/g, "$1");
+    const jsonCompatible = cleaned.replace(TOKEN, (_token, literal?: string, key?: string) => {
+      if (literal) return toJsonString(literal);
+      return key ? `"${key}"` : "";
+    });
 
     return JSON.parse(jsonCompatible);
   } catch {
     return null;
   }
+}
+
+const EXPORT = /export\s+default\s+(\{[\s\S]*\})\s*(?:as\s+const)?\s*;?\s*$/;
+
+/** What the file has now, to keep what isn't translated. Nothing if it can't be read. */
+function readExport(filePath: string): unknown {
+  if (!fs.existsSync(filePath)) return undefined;
+  const match = fs.readFileSync(filePath, "utf-8").match(EXPORT);
+  return match ? parseObjectLiteral(match[1]) : undefined;
 }
 
 export const typescriptParser: I1nParser = {
@@ -66,9 +106,7 @@ export const typescriptParser: I1nParser = {
           continue;
         }
 
-        const exportMatch = content.match(
-          /export\s+default\s+(\{[\s\S]*\})\s*(?:as\s+const)?\s*;?\s*$/,
-        );
+        const exportMatch = content.match(EXPORT);
         if (!exportMatch) {
           warnings.push({ file: filePath, message: "No default export object found" });
           continue;
@@ -80,6 +118,7 @@ export const typescriptParser: I1nParser = {
           continue;
         }
 
+        warnings.push(...listWarnings(filePath, parsed));
         const flat = flattenObject(parsed);
 
         for (const [key, value] of Object.entries(flat)) {
@@ -130,9 +169,8 @@ export const typescriptParser: I1nParser = {
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {
-        const nested = unflattenObject(flat);
-        const json = JSON.stringify(nested, null, 2);
         const filePath = path.join(langDir, `${safePathSegment(namespace)}.ts`);
+        const json = JSON.stringify(keepUntranslated(readExport(filePath), unflattenObject(flat)), null, 2);
         fs.writeFileSync(filePath, `export default ${json} as const;\n`, "utf-8");
       }
     }

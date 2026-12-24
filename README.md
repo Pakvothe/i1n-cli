@@ -6,9 +6,9 @@
 
 ![demo](./demo.gif)
 
-This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://i1n.ai). Translation files stay in your repo. Your AI agent extracts strings, pushes them, translates them with your terminology rules and pulls typed keys back. Product, ops and content people edit the copy in the dashboard instead of sending you tickets; the next `i1n pull` brings their changes into the repo.
+This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://i1n.ai/?utm_source=github_npm&utm_medium=readme). Translation files stay in your repo. Your AI agent extracts strings, pushes them, translates them with your terminology rules and pulls typed keys back. Product, ops and content people edit the copy in the dashboard instead of sending you tickets; the next `i1n pull` brings their changes into the repo.
 
-**Free plan** · No credit card · [i1n.ai](https://i1n.ai) · [Docs](https://i1n.ai/en/docs/)
+**Free plan** · No credit card · [Sign up](https://dashboard.i1n.ai/login?utm_source=github_npm&utm_medium=readme) · [i1n.ai](https://i1n.ai/?utm_source=github_npm&utm_medium=readme) · [Docs](https://i1n.ai/en/docs/?utm_source=github_npm&utm_medium=readme)
 
 ---
 
@@ -24,7 +24,7 @@ This repo is the open source (MIT) CLI, SDK and MCP server for [i1n.ai](https://
 2. **Push:** keys go to i1n with a three-way diff, so dashboard edits are preserved.
 3. **Translate:** AI translation into 182 languages, with placeholder protection, brand voice and terminology rules.
 4. **Pull:** locale files plus generated TypeScript types land back in the repo.
-5. **Check:** `npx i1n check --min-coverage 95` in CI catches drift before it ships.
+5. **Check:** `i1n check` in [CI](#-i1n-check) catches drift before it ships.
 
 Works with your current library through Bridge Mode (i18next, next-intl, vue-i18n, react-intl). Formats: JSON, ARB, Android XML, iOS .strings, YAML.
 
@@ -33,6 +33,8 @@ In production at [belo](https://belo.app), a LatAm fintech with 3.5M users, wher
 ---
 
 ## 📦 Install
+
+Requires Node.js 18 or later.
 
 ```bash
 # To use the CLI (global)
@@ -88,7 +90,7 @@ i1n pull
 **Flags:**
 
 - `--translate [langs]` — trigger AI translation after push (e.g. `--translate es,fr,ja`)
-- `--strategy <mode>` — how to handle real conflicts: `interactive` (default in TTY), `ours`, `theirs`, `abort`
+- `--strategy <mode>` — how to handle real conflicts: `interactive` (default in TTY), `ours`, `theirs`, `abort`, `fail`
 - `--force` — shorthand for `--strategy ours` (overwrite the server with your local values; destructive)
 
 ### ⬇️ `i1n pull`
@@ -113,13 +115,62 @@ i1n pull
 - Understands ICU `plural`, `selectordinal` and `select`: each language can use its own plural categories, while arguments, select keys, `=N` values, `#` and the variables inside each branch must survive translation.
 - `--min-coverage 95` fails the build when translation coverage drops below your threshold.
 - `--json` for tooling. Exit codes: `0` clean, `1` errors found, `2` config problem.
-- 100% offline — no API calls, no secrets needed in CI.
+- Offline by default — no API calls, no API key, no project ID. Only [`--terminology`](#fail-on-terminology-violations) needs them.
+
+`i1n init` adds `i1n.config.json` to `.gitignore` because it holds your API key, so a CI checkout doesn't have it. Pass the three settings `check` needs as options:
 
 ```yaml
 # .github/workflows/ci.yml
+- uses: actions/checkout@v4
+- uses: actions/setup-node@v4
+  with:
+    node-version: 22
 - name: Validate translations
-  run: npx i1n check --min-coverage 95
+  run: npx i1n check --locales-dir locales --format nested-json --source en --min-coverage 95
 ```
+
+| Option | What to pass |
+| --- | --- |
+| `--locales-dir` | The folder with your locale files |
+| `--format` | `nested-json`, `flat-json`, `arb`, `yaml`, `android-xml`, `apple-strings` or `typescript` |
+| `--source` | Your source language, spelled as your files name it (`en`, `en_us`) |
+
+Where `i1n.config.json` exists, `check` reads it and you need no options. An option you pass wins over the file.
+
+#### GitHub Action
+
+_Available from the next release._ Shows the problems as annotations on the pull request and in the job summary. No account, API key or token.
+
+```yaml
+# .github/workflows/translations.yml
+name: Translations
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Pakvothe/i1n-cli@v1.8.0
+        with:
+          locales-dir: locales
+          format: nested-json
+          source: en
+```
+
+`version` picks the CLI version (default `latest`). `fail-on-error: "false"` reports errors without failing the job; a check that can't run fails either way. Missing translations are warnings, broken placeholders and unreadable files are errors. Linux and macOS runners.
+
+#### Fail on terminology violations
+
+`i1n check --terminology` also asks i1n for the texts it has flagged for breaking a terminology rule, lists each key, language and term, and exits `1` if there are any. It needs network access and your project's complete `i1n.config.json`, **API key included**. `--locales-dir`, `--format` and `--source` don't replace it, so in CI restore that file from a secret before this step. If i1n can't be asked, it exits `2` instead of passing.
+
+It reads existing flags, so know what it doesn't see:
+
+- Saving or changing a rule doesn't re-check texts that are already saved. A text is checked when it's pushed, translated or edited.
+- Rules with a "when" condition count only after the term has been judged as a violation.
+- It reports what's saved in i1n, not edits in your local files that you haven't pushed.
+- A flagged text stops counting once the term is gone from it, or the rule is removed.
 
 ### 🧠 `i1n setup-ai`
 
@@ -136,7 +187,7 @@ Starts a [Model Context Protocol](https://modelcontextprotocol.io) server that l
 
 ```bash
 # Add to Claude Code
-claude mcp add i1n -- npx i1n mcp
+claude mcp add i1n -- npx -y i1n mcp
 
 # Or add to .mcp.json / cursor config
 ```
@@ -146,7 +197,7 @@ claude mcp add i1n -- npx i1n mcp
   "mcpServers": {
     "i1n": {
       "command": "npx",
-      "args": ["i1n", "mcp"]
+      "args": ["-y", "i1n", "mcp"]
     }
   }
 }
@@ -239,7 +290,8 @@ For batch / CI / non-interactive environments, pass a strategy:
 ```bash
 i1n push --strategy theirs   # accept all server values, push nothing for conflicts
 i1n push --strategy ours     # local wins (alias: --force)
-i1n push --strategy abort    # exit on any conflict
+i1n push --strategy abort    # stop on any conflict (exit code 0)
+i1n push --strategy fail     # stop on any conflict and exit with code 1, so CI fails
 ```
 
 In non-TTY contexts (e.g. CI without a strategy flag), push aborts with a diff of the conflicts so you can resolve in code.
@@ -271,6 +323,10 @@ The MCP `i1n_push` tool runs the same diff but defaults to **abort on conflict**
 | **Android XML**   | Native Android               | `strings.xml`         |
 | **Apple Strings** | iOS / macOS                  | `Localizable.strings` |
 | **TypeScript**    | Type-safe JSON               | `locales/en.ts`       |
+
+Nested JSON also reads one file per language (`messages/en.json`, the next-intl quick start layout) when the folder has no language subfolders. Each top-level object is a namespace; loose strings go under `common`.
+
+**ARB file names:** `i1n pull` updates the files you already have. New ones are named as `flutter gen-l10n` expects: `app_es.arb`, plus `app_es_AR.arb` for a second variant of the same language. A file keeps its variant when you add another one. If a file added by i1n 1.x (`app_en_us.arb`) sits next to `app_en.arb`, the 1.x file wins until you delete it.
 
 **Android plurals and arrays:** each `<plurals>` item is synced as its own key (`msgs_one`, `msgs_other`) and written back as `<plurals>`, as long as one of your local `strings.xml` files declares it. Arrays (`<string-array>`, `<integer-array>`, `<array>`) are not synced or translated: `i1n pull` leaves them as they are in each file.
 
@@ -496,12 +552,12 @@ t(dynamicKey);
 | **Starter** | $0 | 200 | 2 | 2,000 |
 | **Pro** | $29/mo | 2,000 | 3 | 10,000 |
 | **Business** | $99/mo | 8,000 | 6 | 30,000 |
-| **Enterprise** | From $399/mo | Custom (25k+) | Unlimited | Custom |
+| **Enterprise** | From $399/mo | Custom | 182 (all) | Custom |
 
 CLI, SDK, and MCP server are free on every plan. No credit card required for Starter.
 Priced per organization, not per processed word. Unlimited viewers on every plan.
 
-Pro lifetime from $199, [only for the first 200 users](https://i1n.ai/en/pricing/).
+Pro lifetime from $199, [only for the first 200 users](https://i1n.ai/en/pricing/?utm_source=github_npm&utm_medium=readme).
 
 ---
 

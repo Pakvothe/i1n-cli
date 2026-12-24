@@ -6,6 +6,7 @@ import { getParser } from "../../parsers/index.js";
 import { callCliSync } from "../../shared/supabase.js";
 import type { Format, Framework, I1nProjectConfig } from "../../shared/types.js";
 import { text } from "./helpers.js";
+import { MCP_SIGNUP_URL, PERSON_STEPS } from "./no-config.js";
 
 const API_KEY_REGEX = /^i1n_[a-f0-9]{32}$/;
 const LOCALE_CODE_REGEX = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
@@ -438,6 +439,7 @@ export async function handleSetupBridge(params: SetupBridgeParams = {}) {
         message: "No i18n library detected in this project.",
         recommendation: "Use i1n in native mode. Run `i1n init` from your terminal to set up.",
         configExists: config !== null,
+        ...(config ? {} : { signupUrl: MCP_SIGNUP_URL, nextSteps: PERSON_STEPS }),
       }, null, 2));
     }
 
@@ -453,7 +455,9 @@ export async function handleSetupBridge(params: SetupBridgeParams = {}) {
           confidence: "low",
           message: `Detected unknown i18n-like dependency '${unknownDep}'. To configure i1n + bridge in one step, call this tool again with the apiKey parameter.`,
           hint: "Get your API key from the i1n dashboard. The tool will run init non-interactively (validate, pick project, write i1n.config.json) and then wire up the bridge. If multiple projects exist, you may also pass projectId.",
-          alternative: "You can also run `i1n init` interactively from your terminal and then call this tool again.",
+          alternative: "Preferred: the person runs `npx -y i1n init` in their terminal, which keeps the key out of this chat; then call this tool again.",
+          signupUrl: MCP_SIGNUP_URL,
+          nextSteps: PERSON_STEPS,
         }, null, 2));
       }
       const initOutcome = await attemptInit(cwd, params.apiKey, params.projectId, "generic", "nested-json", "src/locales", "en");
@@ -514,6 +518,7 @@ export async function handleSetupBridge(params: SetupBridgeParams = {}) {
       message: `Bridge mode applies to JS/TS i18n libraries only. Detected: ${detectedFramework}.`,
       recommendation: "Use i1n in native mode for this stack. Run `i1n init` from your terminal.",
       configExists: config !== null,
+      ...(config ? {} : { signupUrl: MCP_SIGNUP_URL, nextSteps: PERSON_STEPS }),
     }, null, 2));
   }
 
@@ -534,7 +539,9 @@ export async function handleSetupBridge(params: SetupBridgeParams = {}) {
         analysis: counts,
         message: `Detected ${detectedFramework}, but i1n is not initialized yet.`,
         hint: "To configure i1n + bridge in one step, call this tool again with the apiKey parameter (find it in the i1n dashboard). If your organization has multiple projects, you may also pass projectId.",
-        alternative: "You can also run `i1n init` interactively from your terminal and then call this tool again.",
+        alternative: "Preferred: the person runs `npx -y i1n init` in their terminal, which keeps the key out of this chat; then call this tool again.",
+        signupUrl: MCP_SIGNUP_URL,
+        nextSteps: PERSON_STEPS,
       }, null, 2));
     }
     const fmt: Format = detection?.format ?? frameworkOnly.format;

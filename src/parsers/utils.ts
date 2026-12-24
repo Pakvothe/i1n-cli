@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { ParseWarning } from "../shared/types.js";
 
 const MAX_DEPTH = 50;
 export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -13,6 +14,66 @@ export function safePathSegment(segment: string): string {
     throw new Error(`Invalid path segment: "${segment}"`);
   }
   return base;
+}
+
+export type Json = Record<string, unknown>;
+
+export const isObject = (value: unknown): value is Json =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+
+export const isText = (value: unknown): boolean =>
+  typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+
+/**
+ * Lists, nulls and the like aren't translated: copies the ones in `previous`
+ * (what the file had) into `next` (what is about to be written).
+ */
+export function keepUntranslated(previous: unknown, next: Json): Json {
+  if (!isObject(previous)) return next;
+  for (const [key, value] of Object.entries(previous)) {
+    if (UNSAFE_KEYS.has(key) || isText(value)) continue;
+    if (isObject(value)) {
+      const sub = keepUntranslated(value, isObject(next[key]) ? (next[key] as Json) : {});
+      if (Object.keys(sub).length > 0 && next[key] === undefined) next[key] = sub;
+    } else if (next[key] === undefined) {
+      next[key] = value;
+    }
+  }
+  return next;
+}
+
+/**
+ * The keys that repeat their file's name ("common.ok" in `common.json`) and sit
+ * beside the short one ("ok"). They are two texts, so the name stays in them.
+ * Alone, "common.ok" is the same text as "ok".
+ */
+export function prefixedTwins(namespace: string, keys: Iterable<string>): Set<string> {
+  const all = new Set(keys);
+  const prefix = `${namespace}.`;
+  return new Set([...all].filter((k) => k.startsWith(prefix) && all.has(k.slice(prefix.length))));
+}
+
+/**
+ * One warning per list with something in it. i1n doesn't sync lists: they stay
+ * in the file, but they aren't translated.
+ */
+export function listWarnings(
+  file: string,
+  obj: Record<string, unknown>,
+  prefix = "",
+  depth = 0,
+): ParseWarning[] {
+  if (depth > MAX_DEPTH) return [];
+  return Object.entries(obj).flatMap(([key, value]) => {
+    const fullKey = prefix ? `${prefix}.${key}` : key;
+    if (Array.isArray(value)) {
+      if (value.length === 0) return [];
+      const message = `"${fullKey}" is a list, which i1n doesn't sync: it stays in the file, untranslated`;
+      return [{ file, message, severity: "warning" as const }];
+    }
+    if (typeof value !== "object" || value === null) return [];
+    return listWarnings(file, value as Record<string, unknown>, fullKey, depth + 1);
+  });
 }
 
 export function flattenObject(
