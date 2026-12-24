@@ -13,6 +13,7 @@ import { singleFileLocales, writeSingleFiles } from "../src/parsers/single-file"
 import { jsonNestedParser } from "../src/parsers/json-nested";
 import { generateTypeDefinitions } from "../src/shared/codegen";
 import { localeForCode } from "../src/shared/languages";
+import { withUnsyncedTexts } from "../src/shared/local-files";
 import { detect } from "../src/detector";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -23,6 +24,8 @@ const PROJECT_ID = "30000000-0000-4000-8000-000000000001";
 type Row = { namespace: string; key: string; value_json: Record<string, string>; updated_at: string };
 let rows: Row[] = [];
 let headersSeen: Headers[] = [];
+let wordingLimit = 1000;
+let translateCost = 0;
 let server: ReturnType<typeof Bun.serve>;
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "i1n-docs-"));
@@ -53,14 +56,16 @@ function respond(action: string, params: any): unknown {
       return {
         plan_id: "pro",
         is_locked: false,
-        wordings: { used: rows.length, limit: 1000 },
+        wordings: { used: rows.length, limit: wordingLimit },
         languages: { active: [], used: [], limit: 10, remaining_slots: 10 },
         credits: { used: 0, limit: 100 },
         supported_codes: ["en_us", "en_gb", "es_es"],
         available_languages: [],
       };
     case "estimate-translate":
-      return { wordings_count: 0, credits_needed: 0, credits_available: 100, credits_total: 100 };
+      return { estimated_cost: translateCost, cache_count: 0, ai_count: 0, available_credits: 100, credits_limit: 100 };
+    case "translate":
+      return { cached: {}, queued: 0, credits_used: 0 };
     default:
       return { error: `unknown action ${action}` };
   }
@@ -119,6 +124,8 @@ afterAll(() => server.stop(true));
 beforeEach(() => {
   rows = [];
   headersSeen = [];
+  wordingLimit = 1000;
+  translateCost = 0;
 });
 
 describe("next-intl with messages/en.json", () => {
@@ -252,6 +259,78 @@ describe("one file per locale", () => {
 
     expect(singleFileLocales(dir)).toEqual([]);
     expect(jsonNestedParser.read(dir, "en").wordings.map((w) => w.key)).toEqual(["a"]);
+  });
+});
+
+/** `push --translate` ends in an automatic pull, which keeps what the server never got. */
+describe("a text the plan limit held back survives the automatic pull", () => {
+  async function pushOverLimit(messages: unknown, locale: string) {
+    const dir = nextIntlProject();
+    const file = path.join(dir, `messages/${locale}.json`);
+    fs.rmSync(path.join(dir, "messages/en.json"));
+    write(file, messages);
+    wordingLimit = 1;
+    translateCost = 1;
+    const { code, output } = await cli(dir, ["push", "--translate"]);
+    expect(output).toContain("Wording limit reached");
+    expect(code).toBe(0);
+    expect(rows.length).toBe(1);
+    return read(file);
+  }
+
+  for (const locale of ["en", "en_us"]) {
+    test(`${locale}.json: "common.ok" was pushed, the root "ok" was not`, async () => {
+      const messages = { common: { ok: "Nested" }, ok: "Root" };
+      expect(await pushOverLimit(messages, locale)).toEqual(messages);
+    });
+
+    test(`${locale}.json: the root "ok" was pushed, "common.ok" was not`, async () => {
+      const messages = { ok: "Root", common: { ok: "Nested" } };
+      expect(await pushOverLimit(messages, locale)).toEqual(messages);
+    });
+
+    test(`${locale}.json: two keys that never collide`, async () => {
+      const messages = { first: "One", second: "Two" };
+      expect(await pushOverLimit(messages, locale)).toEqual(messages);
+    });
+
+    test(`${locale}.json: a key inside a namespace and the one that repeats it`, async () => {
+      const messages = { Nav: { Nav: { home: "Twice" }, home: "Once" } };
+      expect(await pushOverLimit(messages, locale)).toEqual(messages);
+    });
+  }
+});
+
+describe("with a folder per language, the automatic pull", () => {
+  test("keeps the same key of two namespace files", async () => {
+    const dir = nextIntlProject();
+    fs.rmSync(path.join(dir, "messages/en.json"));
+    write(path.join(dir, "messages/en_us/common.json"), { ok: "Common" });
+    write(path.join(dir, "messages/en_us/auth.json"), { ok: "Auth" });
+    wordingLimit = 1;
+    translateCost = 1;
+
+    expect((await cli(dir, ["push", "--translate"])).code).toBe(0);
+
+    expect(rows.length).toBe(1);
+    expect(read(path.join(dir, "messages/en_us/common.json"))).toEqual({ ok: "Common" });
+    expect(read(path.join(dir, "messages/en_us/auth.json"))).toEqual({ ok: "Auth" });
+  });
+
+  test('takes "auth.login" on the server and "login" in auth.json as one entry', () => {
+    const dir = tmp();
+    write(path.join(dir, "en/auth.json"), { login: "Mine" });
+    const pulled = [{ namespace: "auth", key: "auth.login", value_json: { en: "Old" } }];
+    const state = {
+      version: 2 as const,
+      wordings: { "auth:auth.login": { values: { en: "Mine" }, unconfirmed: ["en"] } },
+    };
+
+    const { wordings } = jsonNestedParser.read(dir, "en");
+
+    expect(withUnsyncedTexts(pulled, ["en"], wordings, "nested-json", state, dir)).toEqual([
+      { namespace: "auth", key: "auth.login", value_json: { en: "Mine" } },
+    ]);
   });
 });
 

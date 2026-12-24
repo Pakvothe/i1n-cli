@@ -108,7 +108,7 @@ function rootObject(flat: Record<string, string>): Json {
 }
 
 /** The existing file for a server language, or a name in the style of the others. */
-function fileFor(lang: string, locales: string[]): string {
+export function fileFor(lang: string, locales: string[]): string {
   const same = locales.find((l) => l.replace(/-/g, "_").toLowerCase() === lang);
   const existing = same ?? locales.find((l) => localeForCode(l, [lang]) === lang);
   if (existing) return existing;

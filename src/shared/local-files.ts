@@ -4,6 +4,7 @@
  */
 import { getParser } from "../parsers/index.js";
 import { fullCode, languageOf } from "../parsers/native-locales.js";
+import { fileFor, singleFileLocales } from "../parsers/single-file.js";
 import type { PushStateV2, ServerOnlyChange } from "./push-state.js";
 import type { Format, ParseWarning, Wording } from "./types.js";
 
@@ -56,11 +57,15 @@ export function writeServerChanges(
   );
 }
 
-/** How a key ends up in the files: two keys with the same id are one entry. */
-function fileKey(format: Format, namespace: string, key: string): string {
+/**
+ * How a key ends up in the files: two keys with the same id are one entry.
+ * With a file per namespace, "auth.login" in `auth.json` is written as "login";
+ * with a file per language (`singleFiles`) both are kept apart.
+ */
+function fileKey(format: Format, namespace: string, key: string, singleFiles: boolean): string {
   if (format === "arb") return key;
   if (format === "yaml") return `${namespace}.${key}`;
-  if (format === "nested-json" && key.startsWith(`${namespace}.`)) {
+  if (format === "nested-json" && !singleFiles && key.startsWith(`${namespace}.`)) {
     key = key.slice(namespace.length + 1);
   }
   return `${namespace}:${key}`;
@@ -137,7 +142,14 @@ export function withUnsyncedTexts(
   localWordings: Wording[],
   format: Format,
   state: PushStateV2,
+  localesDir: string,
 ): Wording[] {
+  const locales = format === "nested-json" ? singleFileLocales(localesDir) : [];
+  const singleFiles = locales.length > 0;
+  // `en.json` reads as `en`: these are the server languages written to each file
+  const langOfFile = new Map(
+    singleFiles ? languages.map((code) => [fileFor(code, locales), code]) : [],
+  );
   // Android and iOS files are edited in place: only edits can be overwritten
   const inPlace = format === "android-xml" || format === "apple-strings";
   const fileOf = (namespace: string, lang: string) =>
@@ -148,14 +160,14 @@ export function withUnsyncedTexts(
   // yaml and arb write every language, even one without a single text
   const rewritten = new Set<string>(isOneFilePerLanguage(format) ? languages : []);
   for (const w of result) {
-    server.set(fileKey(format, w.namespace, w.key), w);
+    server.set(fileKey(format, w.namespace, w.key, singleFiles), w);
     for (const lang of Object.keys(w.value_json)) rewritten.add(fileOf(w.namespace, lang));
   }
 
   const synced = new Map<string, { value: string; refused: boolean }>();
   for (const [nsKey, entry] of Object.entries(state.wordings)) {
     const colon = nsKey.indexOf(":");
-    const id = fileKey(format, nsKey.slice(0, colon), nsKey.slice(colon + 1));
+    const id = fileKey(format, nsKey.slice(0, colon), nsKey.slice(colon + 1), singleFiles);
     for (const [lang, value] of Object.entries(entry.values)) {
       synced.set(`${lang} ${id}`, { value, refused: entry.unconfirmed?.includes(lang) ?? false });
     }
@@ -163,13 +175,15 @@ export function withUnsyncedTexts(
 
   // `app_es.arb` reads as `es`: compare it as the variant that is written to it
   const serverCode = (code: string) => {
+    // A file no language is written to keeps its code, and is left alone below
+    if (singleFiles) return langOfFile.get(code) ?? code;
     if (format !== "arb" || code.includes("_")) return code;
     if (languages.includes(fullCode(code))) return fullCode(code);
     return languages.filter((c) => languageOf(c) === code).sort()[0] ?? code;
   };
 
   for (const local of localWordings) {
-    const id = fileKey(format, local.namespace, local.key);
+    const id = fileKey(format, local.namespace, local.key, singleFiles);
     for (const [code, value] of Object.entries(local.value_json)) {
       const lang = serverCode(code);
       const remote = server.get(id);

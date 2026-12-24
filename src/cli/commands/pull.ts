@@ -62,6 +62,7 @@ export async function executePull(
         readRewritableTexts(config.localesDir, config.format, config.sourceLocale),
         config.format,
         readPushState(config.localesDir),
+        config.localesDir,
       )
     : wordings;
   parser.write(config.localesDir, written, langObjects, config.sourceLocale, removed);
