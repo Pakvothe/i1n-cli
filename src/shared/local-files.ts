@@ -5,7 +5,7 @@
 import { getParser } from "../parsers/index.js";
 import { fullCode, languageOf } from "../parsers/native-locales.js";
 import { fileFor, singleFileLocales } from "../parsers/single-file.js";
-import { folderFor, localeFolders, prefixedTwins } from "../parsers/utils.js";
+import { prefixedTwins } from "../parsers/utils.js";
 import type { PushStateV2, ServerOnlyChange } from "./push-state.js";
 import type { Format, ParseWarning, Wording } from "./types.js";
 
@@ -150,16 +150,9 @@ export function withUnsyncedTexts(
 ): Wording[] {
   const locales = format === "nested-json" ? singleFileLocales(localesDir) : [];
   const singleFiles = locales.length > 0;
-  const folderPerLanguage =
-    !singleFiles && (format === "nested-json" || format === "flat-json" || format === "typescript");
-  const folders = folderPerLanguage ? localeFolders(localesDir) : [];
-  // `en.json` and `en/` read as `en`: these are the server languages written to each
-  const langOfLocal = new Map(
-    singleFiles
-      ? languages.map((code) => [fileFor(code, locales), code])
-      : folderPerLanguage
-        ? languages.map((code) => [folderFor(code, folders), code])
-        : [],
+  // `en.json` reads as `en`: these are the server languages written to each file
+  const langOfFile = new Map(
+    singleFiles ? languages.map((code) => [fileFor(code, locales), code]) : [],
   );
   // Android and iOS files are edited in place: only edits can be overwritten
   const inPlace = format === "android-xml" || format === "apple-strings";
@@ -193,8 +186,8 @@ export function withUnsyncedTexts(
 
   // `app_es.arb` reads as `es`: compare it as the variant that is written to it
   const serverCode = (code: string) => {
-    // A file or folder no language is written to keeps its code, and is left alone below
-    if (singleFiles || folderPerLanguage) return langOfLocal.get(code) ?? code;
+    // A file no language is written to keeps its code, and is left alone below
+    if (singleFiles) return langOfFile.get(code) ?? code;
     if (format !== "arb" || code.includes("_")) return code;
     if (languages.includes(fullCode(code))) return fullCode(code);
     return languages.filter((c) => languageOf(c) === code).sort()[0] ?? code;

@@ -77,7 +77,7 @@ export interface I1nParser {
     languages: Language[],
     sourceLocale?: string,
     removed?: Wording[],
-  ): string[] | void; // What the user should know about where it wrote
+  ): void;
   extensions: string[];
 }
 

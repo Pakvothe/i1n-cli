@@ -14,9 +14,6 @@ import {
   listWarnings,
   keepUntranslated,
   prefixedTwins,
-  localeFolders,
-  rewritableFolder,
-  isObject,
 } from "./utils.js";
 import { readSingleFiles, singleFileLocales, writeSingleFiles } from "./single-file.js";
 
@@ -30,9 +27,6 @@ function readJson(filePath: string): unknown {
     return undefined;
   }
 }
-
-/** Lists and nulls are kept by a rewrite; a file that isn't an object isn't. */
-const canRewrite = (filePath: string): boolean => !fs.existsSync(filePath) || isObject(readJson(filePath));
 
 export const jsonNestedParser: I1nParser = {
   extensions: [".json"],
@@ -117,12 +111,12 @@ export const jsonNestedParser: I1nParser = {
     return { wordings: Array.from(wordingMap.values()), warnings };
   },
 
-  write(localesDir: string, wordings: Wording[], languages: Language[]): string[] {
+  write(localesDir: string, wordings: Wording[], languages: Language[]): void {
     const fullDir = path.resolve(localesDir);
 
     if (singleFileLocales(fullDir).length > 0) {
       writeSingleFiles(fullDir, wordings, languages);
-      return [];
+      return;
     }
 
     const grouped = new Map<string, Map<string, Record<string, string>>>();
@@ -157,12 +151,8 @@ export const jsonNestedParser: I1nParser = {
       }
     }
 
-    const folders = localeFolders(fullDir);
-    const notices: string[] = [];
     for (const [lang, namespaces] of grouped) {
-      const files = [...namespaces.keys()].map((ns) => `${safePathSegment(ns)}.json`);
-      const folder = rewritableFolder(fullDir, lang, folders, files, canRewrite, notices);
-      const langDir = path.join(fullDir, safePathSegment(folder));
+      const langDir = path.join(fullDir, safePathSegment(lang));
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {
@@ -178,6 +168,5 @@ export const jsonNestedParser: I1nParser = {
         );
       }
     }
-    return notices;
   },
 };

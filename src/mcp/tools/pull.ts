@@ -21,7 +21,6 @@ export async function handlePull() {
     return text(
       [
         `Pull complete: ${result.wordings} keys across ${result.languages} languages written.${native ? "" : " TypeScript types generated."}`,
-        ...result.notices,
         ...nativeNotices(config.format, config.localesDir),
       ].join("\n"),
     );

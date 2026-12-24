@@ -1,6 +1,4 @@
-import fs from "node:fs";
 import path from "node:path";
-import { localeForCode } from "../shared/languages.js";
 import type { ParseWarning } from "../shared/types.js";
 
 const MAX_DEPTH = 50;
@@ -53,48 +51,6 @@ export function prefixedTwins(namespace: string, keys: Iterable<string>): Set<st
   const all = new Set(keys);
   const prefix = `${namespace}.`;
   return new Set([...all].filter((k) => k.startsWith(prefix) && all.has(k.slice(prefix.length))));
-}
-
-const LOCALE_FOLDER = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
-
-export function localeFolders(localesDir: string): string[] {
-  if (!fs.existsSync(localesDir)) return [];
-  return fs
-    .readdirSync(localesDir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && LOCALE_FOLDER.test(e.name))
-    .map((e) => e.name)
-    .sort();
-}
-
-/** The folder a server language is written to: `en/` or `en-US/` for "en_us" if that's what exists. */
-export function folderFor(lang: string, folders: string[]): string {
-  if (folders.includes(lang)) return lang;
-  const same = folders.find((f) => f.replace(/-/g, "_").toLowerCase() === lang);
-  return same ?? folders.find((f) => localeForCode(f, [lang]) === lang) ?? lang;
-}
-
-/**
- * `folderFor`, but a folder under another name (`en/` for "en_us") is only used
- * if rewriting `files` there loses nothing. Otherwise it is left as it was, the
- * folder named after the code is written instead, and `notices` says so.
- */
-export function rewritableFolder(
-  localesDir: string,
-  lang: string,
-  folders: string[],
-  files: string[],
-  canRewrite: (filePath: string) => boolean,
-  notices: string[],
-): string {
-  const folder = folderFor(lang, folders);
-  if (folder === lang) return lang;
-  const lossy = files.find((file) => {
-    const filePath = path.join(localesDir, folder, file);
-    return !canRewrite(filePath);
-  });
-  if (!lossy) return folder;
-  notices.push(`Left ${folder}/ as it was: rewriting ${folder}/${lossy} would lose content. Wrote ${lang}/ instead.`);
-  return lang;
 }
 
 /**

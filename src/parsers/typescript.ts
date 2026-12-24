@@ -7,8 +7,6 @@ import {
   safePathSegment,
   listWarnings,
   keepUntranslated,
-  localeFolders,
-  rewritableFolder,
 } from "./utils.js";
 
 const LOCALE_PATTERN = /^[a-z]{2}([_-][a-zA-Z]{2,4})?$/;
@@ -64,19 +62,6 @@ function readExport(filePath: string): unknown {
   if (!fs.existsSync(filePath)) return undefined;
   const match = fs.readFileSync(filePath, "utf-8").match(EXPORT);
   return match ? parseObjectLiteral(match[1]) : undefined;
-}
-
-const LEADING_COMMENTS = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
-
-/**
- * A rewrite keeps the exported data and nothing else, so: no code around the
- * export, data that can be read, and no `.js` file that already holds the texts.
- */
-function canRewrite(filePath: string): boolean {
-  if (fs.existsSync(filePath.replace(/\.ts$/, ".js"))) return false;
-  if (!fs.existsSync(filePath)) return true;
-  const code = fs.readFileSync(filePath, "utf-8").replace(LEADING_COMMENTS, "");
-  return /^export\s+default\s*\{/.test(code) && !!readExport(filePath);
 }
 
 export const typescriptParser: I1nParser = {
@@ -157,7 +142,7 @@ export const typescriptParser: I1nParser = {
     return { wordings: Array.from(wordingMap.values()), warnings };
   },
 
-  write(localesDir: string, wordings: Wording[], languages: Language[]): string[] {
+  write(localesDir: string, wordings: Wording[], languages: Language[]): void {
     const fullDir = path.resolve(localesDir);
 
     const grouped = new Map<string, Map<string, Record<string, string>>>();
@@ -179,12 +164,8 @@ export const typescriptParser: I1nParser = {
       }
     }
 
-    const folders = localeFolders(fullDir);
-    const notices: string[] = [];
     for (const [lang, namespaces] of grouped) {
-      const files = [...namespaces.keys()].map((ns) => `${safePathSegment(ns)}.ts`);
-      const folder = rewritableFolder(fullDir, lang, folders, files, canRewrite, notices);
-      const langDir = path.join(fullDir, safePathSegment(folder));
+      const langDir = path.join(fullDir, safePathSegment(lang));
       fs.mkdirSync(langDir, { recursive: true });
 
       for (const [namespace, flat] of namespaces) {
@@ -193,6 +174,5 @@ export const typescriptParser: I1nParser = {
         fs.writeFileSync(filePath, `export default ${json} as const;\n`, "utf-8");
       }
     }
-    return notices;
   },
 };

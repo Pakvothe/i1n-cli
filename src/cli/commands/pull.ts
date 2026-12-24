@@ -29,7 +29,7 @@ import type { I1nProjectConfig } from "../../shared/types.js";
 export async function executePull(
   config: I1nProjectConfig,
   { keepUnsynced = false } = {},
-): Promise<{ wordings: number; languages: number; notices: string[] }> {
+): Promise<{ wordings: number; languages: number }> {
   const result = await callCliSync(
     "pull",
     { project_id: config.projectId },
@@ -39,7 +39,7 @@ export async function executePull(
   const { wordings, languages } = result;
 
   if (wordings.length === 0) {
-    return { wordings: 0, languages: 0, notices: [] };
+    return { wordings: 0, languages: 0 };
   }
 
   // Write locale files
@@ -65,8 +65,7 @@ export async function executePull(
         config.localesDir,
       )
     : wordings;
-  const notices =
-    parser.write(config.localesDir, written, langObjects, config.sourceLocale, removed) ?? [];
+  parser.write(config.localesDir, written, langObjects, config.sourceLocale, removed);
 
   if (!native) {
     const typeDefs = generateTypeDefinitions(written, config.sourceLocale);
@@ -84,7 +83,7 @@ export async function executePull(
   // Ensure IDE finds the types (DX automation)
   if (!native) ensureConfigInclude(config.localesDir);
 
-  return { wordings: wordings.length, languages: languages.length, notices };
+  return { wordings: wordings.length, languages: languages.length };
 }
 
 export const pullCommand = new Command("pull")
@@ -124,7 +123,7 @@ export const pullCommand = new Command("pull")
       config.format === "arb"
         ? arbNotices(config.localesDir, config.sourceLocale)
         : nativeNotices(config.format, config.localesDir);
-    for (const notice of [...result.notices, ...notices]) {
+    for (const notice of notices) {
       p.log.warn(notice);
     }
 

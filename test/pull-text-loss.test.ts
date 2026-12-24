@@ -1,5 +1,5 @@
 /**
- * Three ways a pull lost or misplaced local texts: the built CLI against a fake
+ * Two ways a pull lost local texts: the built CLI against a fake
  * server on localhost with invented data. CLI=<path to another cli.js> runs the
  * same cases against another version.
  */
@@ -214,127 +214,56 @@ for (const format of ["nested-json", "typescript"]) {
   });
 }
 
-for (const format of ["nested-json", "flat-json", "typescript"]) {
-  describe(`short locale folders, ${format}`, () => {
-    const ext = format === "typescript" ? "ts" : "json";
-    const source = (value: unknown) =>
-      format === "typescript" ? `export default ${JSON.stringify(value)} as const;\n` : value;
-    const files = (en: object, es: object) => ({ [`en/home.${ext}`]: source(en), [`es/home.${ext}`]: source(es) });
 
-    test("pull writes into them", async () => {
-      project(files({ title: "Home" }, { title: "Inicio" }), format, "en");
-      await cli("push");
-      remote[0].value_json.en_us = "Start";
+// As in 1.7.1: a pull writes the folder named after the server code and doesn't
+// touch `en/` or `en-US/`, where there can be texts that weren't pushed
+for (const [format, folder] of [
+  ["nested-json", "en"],
+  ["nested-json", "en-US"],
+  ["flat-json", "en"],
+  ["typescript", "en"],
+]) {
+  describe(`a \`${folder}/\` folder, ${format}`, () => {
+    const ext = format === "typescript" ? "ts" : "json";
+    const file = `${folder}/home.${ext}`;
+    const UNSENT =
+      format === "typescript"
+        ? '// mine\nexport default { title: "Not pushed", only: "Local" };\n'
+        : '{ "title": "Not pushed",\n\n  "only": "Local" }';
+    const setup = () => {
+      project({ [file]: UNSENT }, format, folder);
+      remote = [wording("home", "title", { en_us: "Start" })];
+    };
+    const untouched = () => {
+      expect(read(file)).toBe(UNSENT);
+      expect(fs.readdirSync(path.join(dir, "locales", folder))).toEqual([`home.${ext}`]);
+      expect(folders()).toEqual([folder, "en_us"]);
+      expect(read(`en_us/home.${ext}`)).toContain("Start");
+    };
+
+    test("`pull` leaves it byte for byte and writes `en_us/`", async () => {
+      setup();
       await cli("pull");
-      expect(folders()).toEqual(["en", "es"]);
-      expect(read(`en/home.${ext}`)).toContain("Start");
-      expect(read(`es/home.${ext}`)).toContain("Inicio");
+      untouched();
     });
 
-    test("the pull after `push --translate` keeps a text the server refused", async () => {
-      project(files({ title: "Home" }, { title: "Inicio" }), format, "en");
+    test("so does the MCP pull", async () => {
+      setup();
+      const client = new Client({ name: "test", version: "1" });
+      await client.connect(new StdioClientTransport({ command: "node", args: [CLI, "mcp"], cwd: dir, env: env() }));
+      await client.callTool({ name: "i1n_pull", arguments: {} });
+      await client.close();
+      untouched();
+    });
+
+    test("so does the write-back of `push`", async () => {
+      setup();
+      remote = [wording("home", "added", { en_us: "Start" })];
       await cli("push");
-      write(`en/home.${ext}`, source({ title: "Home", empty: "" }));
-      await cli("push", "--translate", "es_es");
-      expect(folders()).toEqual(["en", "es"]);
-      expect(read(`en/home.${ext}`)).toContain("empty");
+      untouched();
     });
   });
 }
-
-describe("folders that don't match a server code exactly", () => {
-  test("`en-US` receives `en_us`", async () => {
-    project({ "en-US/home.json": { title: "Home" } }, "nested-json", "en-US");
-    remote = [wording("home", "title", { en_us: "Start" })];
-    await cli("pull");
-    expect(folders()).toEqual(["en-US"]);
-    expect(json("en-US/home.json")).toEqual({ title: "Start" });
-  });
-
-  test("another variant gets its own folder", async () => {
-    project({ "en/home.json": { title: "Home" } }, "nested-json", "en");
-    remote = [wording("home", "title", { en_us: "Home", en_gb: "House" })];
-    await cli("pull");
-    expect(folders()).toEqual(["en", "en_gb"]);
-  });
-
-  test("a project that already has `en` and `en_us` keeps writing `en_us`", async () => {
-    project({ "en/home.json": { title: "Old" }, "en_us/home.json": { title: "Home" } }, "nested-json", "en");
-    remote = [wording("home", "title", { en_us: "Start" })];
-    await cli("pull");
-    expect(json("en_us/home.json")).toEqual({ title: "Start" });
-    expect(json("en/home.json")).toEqual({ title: "Old" });
-  });
-});
-
-// A short folder that a pull can't rewrite without losing something is left as
-// it was, and `en_us/` is written beside it, as 1.7.1 did
-const CANT_REWRITE: [string, string, string, string][] = [
-  ["flat-json", "a list and a nested object", "common.json", '{"title":"Home","steps":["a","b"],"n":{"x":"y"}}'],
-  ["flat-json", "a syntax error", "common.json", '{"title":"Home",'],
-  ["nested-json", "a syntax error", "common.json", '{"title":"Home",'],
-  ["nested-json", "a list at the top", "common.json", '["a"]'],
-  ["typescript", "an import", "common.ts", 'import { x } from "./x";\nexport default { title: x };\n'],
-  ["typescript", "a spread", "common.ts", 'export default { ...base, title: "Home" };\n'],
-  ["typescript", "a template literal", "common.ts", "export default { title: `Home` };\n"],
-  ["typescript", "a function", "common.ts", 'export default { title: () => "Home" };\n'],
-  ["typescript", "code before the export", "common.ts", 'export const KEEP = 1;\nexport default { title: "Home" };\n'],
-  ["typescript", "a .js file of the same name", "common.js", 'export default { title: "Home" };\n'],
-];
-
-describe("a short folder with something a pull would lose", () => {
-  for (const [format, what, file, content] of CANT_REWRITE) {
-    test(`${format}: ${what} is left alone`, async () => {
-      project({ [`en/${file}`]: content }, format, "en");
-      remote = [wording("common", "title", { en_us: "Start" })];
-
-      const output = await cli("pull");
-
-      expect(read(`en/${file}`)).toBe(content);
-      expect(fs.readdirSync(path.join(dir, "locales/en"))).toEqual([file]);
-      expect(folders()).toEqual(["en", "en_us"]);
-      expect(read(`en_us/common.${format === "typescript" ? "ts" : "json"}`)).toContain("Start");
-      expect(output).toContain("Left en/ as it was");
-    });
-  }
-
-  test("`en-US` is left alone too", async () => {
-    project({ "en-US/common.json": '{"title":"Home","steps":["a"]}' }, "flat-json", "en-US");
-    remote = [wording("common", "title", { en_us: "Start" })];
-    await cli("pull");
-    expect(read("en-US/common.json")).toBe('{"title":"Home","steps":["a"]}');
-    expect(json("en_us/common.json")).toEqual({ title: "Start" });
-  });
-
-  test("a file the pull doesn't write doesn't matter", async () => {
-    project({ "en/common.json": { title: "Home" }, "en/other.json": "{" }, "flat-json", "en");
-    remote = [wording("common", "title", { en_us: "Start" })];
-    await cli("pull");
-    expect(folders()).toEqual(["en"]);
-    expect(json("en/common.json")).toEqual({ title: "Start" });
-  });
-
-  test("comments before the export don't move the pull elsewhere", async () => {
-    project({ "en/common.ts": '// Texts\n/* of the app */\nexport default { title: "Home" };\n' }, "typescript", "en");
-    remote = [wording("common", "title", { en_us: "Start" })];
-    await cli("pull");
-    expect(folders()).toEqual(["en"]);
-    expect(read("en/common.ts")).toContain("Start");
-  });
-
-  test("the MCP pull leaves it alone and says so", async () => {
-    project({ "en/common.json": '{"title":"Home","steps":["a"]}' }, "flat-json", "en");
-    remote = [wording("common", "title", { en_us: "Start" })];
-
-    const client = new Client({ name: "test", version: "1" });
-    await client.connect(new StdioClientTransport({ command: "node", args: [CLI, "mcp"], cwd: dir, env: env() }));
-    const result = (await client.callTool({ name: "i1n_pull", arguments: {} })) as { content: { text: string }[] };
-    await client.close();
-
-    expect(read("en/common.json")).toBe('{"title":"Home","steps":["a"]}');
-    expect(result.content.map((c) => c.text).join("\n")).toContain("Left en/ as it was");
-  });
-});
 
 test("the types give the `<file>.ok` twin a name of its own", () => {
   const wordings = [wording("common", "ok", { en_us: "Fine" }), wording("common", "common.ok", { en_us: "Okay" })];
