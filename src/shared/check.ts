@@ -1,7 +1,7 @@
 import { compareIcu, icuArgumentTypes } from "./icu.js";
 import { printfSignature, replacePrintf } from "./printf.js";
 import type { I1nProjectConfig, ParseWarning, Wording } from "./types.js";
-import { extractVariables } from "./variables.js";
+import { extractVariables, placeholderNames } from "./variables.js";
 
 export type CheckIssueType =
   | "missing_key"
@@ -201,6 +201,13 @@ export function runCheck(
         if (icu) {
           missing = icu.missing;
           added = icu.unexpected;
+        } else if (missing.length > 0 || added.length > 0) {
+          // Names as written differ; compare again as `%{{x}}` and `{{ x }}`
+          // are meant. Only ever clears a report, so nothing new can fail.
+          const from = placeholderNames(sourceValue!);
+          const to = placeholderNames(value);
+          missing = from.filter(v => !to.includes(v));
+          added = to.filter(v => !from.includes(v));
         }
 
         if (missing.length > 0 || added.length > 0) {
