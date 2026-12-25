@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `i1n check` no longer reports a placeholder error for a literal `%` in front of a variable (`{{count}}%` in English, `%{{count}}` in Turkish), or for spaces inside the braces (`{{ count }}` and `{{count}}`). Nothing that passed before fails now. The SDK and the generated types read names as they did before.
+- `i1n check` no longer reports a placeholder error for a literal `%` in front of a variable (`{{count}}%` in English, `%{{count}}` in Turkish), or for spaces inside the braces (`{{ count }}` and `{{count}}`). Nothing that passed before fails now. The SDK and the generated types read names as they did before, so if your app renders text with the i1n SDK, `%{{count}}` and `{{ count }}` still show up as written instead of being filled in. There, write `{{count}}` without inner spaces and don't put a `%` right before it.
 
 ## 1.7.1
 
