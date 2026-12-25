@@ -6,6 +6,8 @@
  * message parses to null and callers keep their plain `{variable}` handling.
  */
 
+import { PERCENT_VARIABLE } from "./variables.js";
+
 type IcuType = "plural" | "selectordinal" | "select";
 
 interface IcuArg {
@@ -37,7 +39,11 @@ const ARG_HEAD =
   /\{\s*([^\s{},]+)\s*,\s*(plural|selectordinal|select)\s*,\s*(?:offset:\s*(\d+)\s*)?/y;
 const BRANCH_HEAD = /\s*([^\s{}]+)\s*\{/y;
 const ARG_CLOSE = /\s*\}/y;
-const PLAIN_VARIABLE = /\{\{([^}]+)\}\}|%\{([^}]+)\}|\{([^{}]+)\}/y;
+const PLAIN_VARIABLE = new RegExp(
+  `\\{\\{([^}]+)\\}\\}|${PERCENT_VARIABLE.source}|\\{([^{}]+)\\}`,
+  "y",
+);
+const PERCENT_VARIABLE_HERE = new RegExp(PERCENT_VARIABLE.source, "y");
 /** '{ and '} open a quoted literal ('' inside it is an apostrophe); '#' is a literal #. */
 const QUOTED = /'[{}](?:[^']|'')*'|'#+'/y;
 const PLURAL_KEY = /^(?:zero|one|two|few|many|other|=\d+)$/;
@@ -93,7 +99,7 @@ function parseMessage(text: string, start: number, depth: number): IcuMessage | 
     const ch = text[pos];
     if (ch === "'") {
       pos += matchAt(QUOTED, text, pos)?.[0].length ?? 1;
-    } else if (ch === "{" || (ch === "%" && text[pos + 1] === "{")) {
+    } else if (ch === "{" || matchAt(PERCENT_VARIABLE_HERE, text, pos)) {
       const arg = parseArg(text, pos, depth);
       if (arg) {
         message.args.push(arg);
