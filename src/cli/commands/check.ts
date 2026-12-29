@@ -3,12 +3,17 @@ import * as p from "@clack/prompts";
 import fs from "node:fs";
 import path from "node:path";
 
+import { resolveCheckSettings } from "../../shared/check-settings.js";
 import { readProjectConfig } from "../../shared/config.js";
+import type { CheckFlags } from "../../shared/check-settings.js";
 import { getParser } from "../../parsers/index.js";
 import { runCheck } from "../../shared/check.js";
 import type { CheckIssue, CheckReport } from "../../shared/check.js";
+import { callCliSync } from "../../shared/supabase.js";
+import type { I1nProjectConfig } from "../../shared/types.js";
 
 const ISSUE_LABELS: Record<CheckIssue["type"], string> = {
+  terminology: "Terminology violations flagged in i1n",
   parse_warning: "File problems",
   placeholder_mismatch: "Placeholder mismatches",
   missing_key: "Missing translations",
@@ -63,22 +68,77 @@ export function printReport(report: CheckReport): void {
   }
 }
 
+/**
+ * Add the texts i1n has flagged for breaking a terminology rule. Returns why
+ * they couldn't be read, so that case is never reported as a pass.
+ */
+async function addTerminologyFlags(
+  report: CheckReport,
+  config: I1nProjectConfig,
+): Promise<string | undefined> {
+  try {
+    const { terminology_flags: flags } = await callCliSync(
+      "pull",
+      { project_id: config.projectId, include_terminology_flags: true },
+      config.apiKey,
+    );
+    if (!Array.isArray(flags)) {
+      return "The i1n server did not report terminology flags. It may not support this option yet.";
+    }
+    for (const flag of flags) {
+      report.issues.push({
+        type: "terminology",
+        severity: "error",
+        namespace: flag.namespace,
+        key: flag.key,
+        lang: flag.lang,
+        detail: `flagged term(s): ${flag.terms.join(", ")}`,
+      });
+    }
+    report.counts.errors += flags.length;
+  } catch (err) {
+    return err instanceof Error ? err.message : "Unknown error";
+  }
+}
+
 export const checkCommand = new Command("check")
   .description(
-    "Validate local translation files: missing keys, broken placeholders, coverage. Offline — safe for CI.",
+    "Validate local translation files: missing keys, broken placeholders, coverage. Offline unless you pass --terminology — safe for CI.",
   )
+  .option("--locales-dir <dir>", "Locale files directory, instead of i1n.config.json")
+  .option("--format <format>", "Locale file format, instead of i1n.config.json (nested-json, flat-json, arb, ...)")
+  .option("--source <code>", "Source language as your files name it, instead of i1n.config.json")
   .option(
     "--min-coverage <percent>",
     "Fail when overall translation coverage is below this percentage",
     parseFloat,
   )
   .option("--json", "Output the full report as JSON (for CI tooling)")
-  .action(async (options: { minCoverage?: number; json?: boolean }) => {
-    const config = readProjectConfig();
-    if (!config) {
-      console.error("No i1n.config.json found. Run `i1n init` first.");
+  .option(
+    "--terminology",
+    "Also fail on texts that i1n has flagged for breaking a terminology rule (needs network and i1n.config.json with your API key). Only existing flags count: saving a rule doesn't re-check saved texts",
+  )
+  .action(async (options: CheckFlags & { minCoverage?: number; json?: boolean; terminology?: boolean }) => {
+    // Asked first: without a key, passing the three options wouldn't help.
+    const config = options.terminology ? readProjectConfig() : null;
+    if (options.terminology && !config) {
+      console.error(
+        "--terminology needs a complete i1n.config.json with your API key, and there is none here or it's incomplete. --locales-dir, --format and --source don't replace it. Run `i1n init`, or drop --terminology to check offline.",
+      );
       process.exit(2);
     }
+    const resolved = resolveCheckSettings(options);
+    if ("error" in resolved) {
+      console.error(resolved.error);
+      process.exit(2);
+    }
+    if ("missingFlags" in resolved) {
+      console.error(
+        `No i1n.config.json here (\`i1n init\` gitignores it, so a CI checkout doesn't have it). Pass ${resolved.missingFlags.join(", ")}, for example:\n  i1n check --locales-dir locales --format nested-json --source en\nOr run \`i1n init\` to create the config.`,
+      );
+      process.exit(2);
+    }
+    const { settings } = resolved;
 
     if (
       options.minCoverage !== undefined &&
@@ -90,30 +150,50 @@ export const checkCommand = new Command("check")
       process.exit(2);
     }
 
-    const localesPath = path.resolve(process.cwd(), config.localesDir);
+    const localesPath = path.resolve(process.cwd(), settings.localesDir);
     if (!fs.existsSync(localesPath)) {
-      console.error(`Directory not found: ${config.localesDir}`);
+      console.error(`Directory not found: ${settings.localesDir}`);
       process.exit(2);
     }
 
-    const parser = getParser(config.format);
-    const { wordings, warnings } = parser.read(config.localesDir, config.sourceLocale);
+    const parser = getParser(settings.format);
+    const { wordings, warnings } = parser.read(settings.localesDir, settings.sourceLocale);
 
     // Zero keys means the parser found nothing — almost always a format/dir
     // mismatch in config. A green "0 keys" exit would be a false pass in CI.
     if (wordings.length === 0) {
       console.error(
-        `No translation keys found in ${config.localesDir} with format "${config.format}". Check the format and localesDir settings in i1n.config.json.`,
+        `No translation keys found in ${settings.localesDir} with format "${settings.format}". Check ${
+          options.localesDir || options.format
+            ? "--locales-dir and --format"
+            : "the format and localesDir settings in i1n.config.json"
+        }.`,
       );
       process.exit(2);
     }
-    const report = runCheck(config, wordings, warnings, {
+    // A mistyped --source would compare against nothing and pass with warnings only.
+    if (options.source && !wordings.some(w => options.source! in w.value_json)) {
+      const found = [...new Set(wordings.flatMap(w => Object.keys(w.value_json)))].sort();
+      console.error(
+        sanitize(`No "${options.source}" (--source) translations found. Languages found: ${found.join(", ")}.`),
+      );
+      process.exit(2);
+    }
+    const report = runCheck(settings, wordings, warnings, {
       minCoverage: options.minCoverage,
     });
 
+    // `config` is only read with --terminology
+    const unchecked = config
+      ? await addTerminologyFlags(report, config)
+      : undefined;
+
     if (options.json) {
-      console.log(JSON.stringify(report, null, 2));
-      process.exit(report.counts.errors > 0 ? 1 : 0);
+      const terminology = options.terminology
+        ? { terminology: unchecked ? { checked: false, error: unchecked } : { checked: true } }
+        : {};
+      console.log(JSON.stringify({ ...report, ...terminology }, null, 2));
+      process.exit(unchecked ? 2 : report.counts.errors > 0 ? 1 : 0);
     }
 
     p.intro("i1n check");
@@ -123,6 +203,14 @@ export const checkCommand = new Command("check")
     );
 
     printReport(report);
+
+    if (unchecked) {
+      p.log.error(`Could not check terminology: ${sanitize(unchecked)}`);
+      p.outro(
+        `Terminology was NOT checked. ${report.counts.errors} other error(s), ${report.counts.warnings} warning(s).`,
+      );
+      process.exit(2);
+    }
 
     if (report.counts.errors > 0) {
       p.outro(

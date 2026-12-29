@@ -1,11 +1,12 @@
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
 import { text, error } from "./helpers.js";
+import { noConfigError } from "./no-config.js";
 
 export async function handleStatus() {
   const config = readProjectConfig();
   if (!config) {
-    return error("No i1n.config.json found. Run `i1n init` first.");
+    return noConfigError();
   }
 
   try {

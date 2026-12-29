@@ -211,16 +211,18 @@ describe("CLI Integration Suite", () => {
 
     it("should provide guidance when 'I don't have an API key' is selected", async () => {
       (prompts.select as any).mockResolvedValueOnce("none");
+      (prompts.text as any).mockResolvedValueOnce(""); // Enter, no key yet
 
       await initCommand.parseAsync([], { from: "user" });
 
       expect(prompts.note).toHaveBeenCalledWith(
-        expect.stringContaining("If you were invited to an organization"),
+        expect.stringContaining("utm_source=cli&utm_medium=init"),
         "How to get your API key",
       );
       expect(prompts.outro).toHaveBeenCalledWith(
-        expect.stringContaining("Come back once you have your key"),
+        expect.stringContaining("once you have your key"),
       );
+      expect(supabase.callCliSync).not.toHaveBeenCalled();
     });
   });
 

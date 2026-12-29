@@ -1,11 +1,12 @@
 import { readProjectConfig } from "../../shared/config.js";
 import { callCliSync } from "../../shared/supabase.js";
+import { noConfigMessage } from "../tools/no-config.js";
 
 export async function getProjectResource(): Promise<string> {
   const config = readProjectConfig();
   if (!config) {
     return JSON.stringify({
-      error: "No i1n.config.json found. Run `i1n init` first.",
+      error: noConfigMessage(),
     });
   }
 

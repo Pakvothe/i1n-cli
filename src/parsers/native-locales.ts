@@ -51,12 +51,12 @@ function normalize(code: string): string {
   return code.replace(/-/g, "_").toLowerCase();
 }
 
-function languageOf(code: string): string {
+export function languageOf(code: string): string {
   return normalize(code).split("_")[0];
 }
 
 /** `es` → `es_es`, `en-US` → `en_us`. */
-function fullCode(code: string): string {
+export function fullCode(code: string): string {
   const normalized = normalize(code);
   return normalized.includes("_") ? normalized : (DEFAULT_CODES.get(normalized) ?? normalized);
 }

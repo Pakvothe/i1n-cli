@@ -7,7 +7,9 @@ export type CheckIssueType =
   | "missing_key"
   | "empty_value"
   | "placeholder_mismatch"
-  | "parse_warning";
+  | "parse_warning"
+  /** Only with `check --terminology`: flagged on the i1n server, not by runCheck. */
+  | "terminology";
 
 export interface CheckIssue {
   type: CheckIssueType;
@@ -89,7 +91,7 @@ export function runCheck(
   for (const warning of parseWarnings) {
     issues.push({
       type: "parse_warning",
-      severity: "error",
+      severity: warning.severity ?? "error",
       namespace: "",
       key: warning.file,
       detail: warning.message,

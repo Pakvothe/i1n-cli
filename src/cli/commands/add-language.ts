@@ -8,6 +8,7 @@ import {
 } from "../../shared/translation-failures.js";
 import { isInteractiveTerminal, TranslationWait } from "../../shared/translation-wait.js";
 import { executePull } from "./pull.js";
+import { LocalFilesKept } from "../../shared/local-files.js";
 import type { ProjectLimitsResponse } from "../../shared/types.js";
 
 export const addLanguageCommand = new Command("add-language")
@@ -369,16 +370,19 @@ export const addLanguageCommand = new Command("add-language")
       pullSpinner.start("Pulling updated translations...");
 
       try {
-        const pullResult = await executePull(config);
+        const pullResult = await executePull(config, { keepUnsynced: true });
         pullSpinner.stop(
           `${pullResult.wordings} keys, ${pullResult.languages} languages written`,
         );
         p.log.success(
           "Translations synced. Verify in your code or the i1n dashboard.",
         );
-      } catch {
+      } catch (err) {
         pullSpinner.stop("Pull failed.");
-        p.log.info("Run `i1n pull` manually to get updated translations.");
+        p.log.warn(err instanceof Error ? err.message : "Could not pull translations.");
+        if (!(err instanceof LocalFilesKept)) {
+          p.log.info("Run `i1n pull` manually to get updated translations.");
+        }
       }
     } catch (err) {
       estimateSpinner.stop("Translation failed.");

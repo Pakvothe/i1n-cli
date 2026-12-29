@@ -45,6 +45,31 @@ export function normalizeLocaleCode(
 }
 
 /**
+ * The variant the server picks for a short code, for the languages that have
+ * more than one. The rest have a single variant.
+ */
+const DEFAULT_VARIANT: Record<string, string> = {
+  af: "af_za", ar: "ar_iq", de: "de_de", en: "en_us", es: "es_es", fa: "fa_af",
+  fr: "fr_fr", it: "it_it", ko: "ko_kr", ms: "ms_my", nl: "nl_nl", pt: "pt_pt",
+  sw: "sw_ke", zh: "zh_cn",
+};
+
+/**
+ * Which of `codes` a locale written by the user refers to: "en", "en-US" and
+ * "en_US" all find "en_us".
+ */
+export function localeForCode(locale: string, codes: string[]): string | null {
+  if (codes.includes(locale)) return locale;
+  const normalized = locale.replace(/-/g, "_").toLowerCase();
+  if (codes.includes(normalized)) return normalized;
+  if (normalized.includes("_")) return null;
+  const variants = codes.filter((c) => c.startsWith(`${normalized}_`));
+  const preferred = DEFAULT_VARIANT[normalized];
+  if (preferred) return variants.includes(preferred) ? preferred : null;
+  return variants[0] ?? null;
+}
+
+/**
  * Normalizes all language codes in a wording's value_json.
  * Returns the normalized value_json and any warnings.
  */
