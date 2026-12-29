@@ -139,7 +139,7 @@ Where `i1n.config.json` exists, `check` reads it and you need no options. An opt
 
 #### GitHub Action
 
-_Available from the next release._ Shows the problems as annotations on the pull request and in the job summary. No account, API key or token.
+Shows the problems as annotations on the pull request and in the job summary. No account, API key or token.
 
 ```yaml
 # .github/workflows/translations.yml

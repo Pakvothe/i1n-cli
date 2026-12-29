@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - GitHub Action: run `i1n check` on pull requests with annotations and a job summary, without an account or API key.
 - Fixed: with `typescript`, a text with an apostrophe (`Don't`), written by `i1n pull` or by hand, made the file unreadable, so `push` skipped it. Texts with `word:` or `, }` inside are no longer altered when read. The file is still read as data, never run.
